@@ -110,7 +110,7 @@ test('Scratch blocks return asynchronous outcomes and use registered IDs', async
     const Extension = createGuideExtensionClass(() => attached, () => 'ja');
     const extension = new Extension();
     assert.equal(extension.getInfo().id, GUIDE_EXTENSION_ID);
-    assert.equal(extension.getInfo().name, 'エディター案内');
+    assert.equal(extension.getInfo().name, 'Plus Editor 案内');
     assert.equal(extension.available({TARGET: 'editor.target'}), true);
     const result = extension.showAndWait({TARGET: 'editor.target', MESSAGE: '案内', ACTION: 'event:state.changed'});
     guide.notify('editor.target', 'state.changed'); assert.equal(await result, 'completed');

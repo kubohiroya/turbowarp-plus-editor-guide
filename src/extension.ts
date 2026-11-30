@@ -17,7 +17,7 @@ export function createGuideExtensionClass(getGuide: () => Guide | null, getLocal
     return class GuideExtension {
         getInfo() {
             const ja = getLocale().startsWith('ja');
-            return {id: GUIDE_EXTENSION_ID, name: ja ? 'エディター案内' : 'Editor Guide', color1: '#6852b8',
+            return {id: GUIDE_EXTENSION_ID, name: ja ? 'Plus Editor 案内' : 'Plus Editor Guide', color1: '#6852b8',
                 blocks: [
                     {opcode: 'show', blockType: 'command', text: ja ? '[TARGET] を案内する [MESSAGE]' : 'guide [TARGET] saying [MESSAGE]',
                         arguments: {TARGET: {type: 'string', menu: 'targets', defaultValue: 'editor.greenFlag'},
@@ -34,7 +34,7 @@ export function createGuideExtensionClass(getGuide: () => Guide | null, getLocal
                             SIDE: {type: 'string', menu: 'sides', defaultValue: 'right'},
                             MESSAGE: {type: 'string', defaultValue: ja ? 'コードを変えてみよう' : 'Try editing the code'},
                             ACTION: {type: 'string', defaultValue: 'event:workspace.changed'}}},
-                    {opcode: 'hide', blockType: 'command', text: ja ? 'エディター案内を閉じる' : 'hide editor guide'},
+                    {opcode: 'hide', blockType: 'command', text: ja ? 'Plus Editor 案内を閉じる' : 'hide Plus Editor guide'},
                     {opcode: 'result', blockType: 'reporter', text: ja ? '案内の結果' : 'guide result'},
                     {opcode: 'reason', blockType: 'reporter', text: ja ? '案内の結果の理由' : 'guide result reason'},
                     {opcode: 'offerNext', blockType: 'command',
@@ -52,7 +52,7 @@ export function createGuideExtensionClass(getGuide: () => Guide | null, getLocal
         }
         getTargets() {
             const entries = getGuide()?.listTargets().map(target => ({text: target.label, value: target.id})) || [];
-            return entries.length ? entries : [{text: 'Editor', value: 'editor.greenFlag'}];
+            return entries.length ? entries : [{text: 'Plus Editor', value: 'editor.greenFlag'}];
         }
         show(args: Arguments) {getGuide()?.show(String(args.TARGET ?? ''), String(args.MESSAGE ?? ''));}
         wait(args: Arguments, util?: Util, sprite = false): Promise<string> {
