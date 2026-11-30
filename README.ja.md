@@ -56,7 +56,7 @@ Joyride 3.2.0と共有React 16.14を使用します。GUIの内部モジュー�
 - `PROJECT`: 次のSB3。`https:`、Editorと同じオリジン、またはループバックの `http:` だけを受け付けます。相対URLはEditorのページから解決します。認証情報を含むURLは拒否します。
 - `FEATURES`: 追加で有効にする起動フラグ。`twPlusLocalGit twPlusWorkspaceMinimap` のように空白かカンマで区切ります。`twPlus` で始まる名前を `1` にすることだけができ、機能を外す指定（`=0`）は拒否します。
 - `LABEL`: ボタンの文字。テキストとして表示し、40文字までにします。空なら「次の教材へ」です。
-- 作品停止、作品の読込・切替、「エディター案内を閉じる」、ホスト破棄でボタンを消します。
+- 作品停止、作品の読込・切替、「Plus Editor 案内を閉じる」、ホスト破棄でボタンを消します。
 - `次の教材ボタンの状態` は `shown` または拒否の理由（`insecure-project-url`、`invalid-project-url`、`invalid-feature`、`not-attached` 等）を返します。
 
 URLは起動構成の指定であり、学習の完了や利用権限の証明として扱いません。
