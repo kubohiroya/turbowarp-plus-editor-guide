@@ -43,6 +43,7 @@ export function buildNextLessonUrl(current: string, {projectUrl, features = '', 
     const next = new URL(page.href);
     next.hash = '';
     next.searchParams.set('project_url', project.href);
+    if (!next.searchParams.has('autoplay')) next.searchParams.set('autoplay', '1');
     for (const name of parsed) next.searchParams.set(name, '1');
     if (!next.searchParams.has('locale') && !next.searchParams.has('lang') && locale) next.searchParams.set('locale', locale);
     return {url: next.href};
