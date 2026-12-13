@@ -23,14 +23,40 @@ export interface SpriteRuntimePort {
 }
 export interface SpriteLease {id: number; spriteId: string}
 export interface SpritePlaceOptions {side?: SpriteSide; offsetX?: number; offsetY?: number; message?: string;
-    signal?: AbortSignal; onLost?(reason: string): void}
+    signal?: AbortSignal; onLost?(reason: string): void; showWhenHidden?: boolean;
+    pair?: {id: string; index: 0 | 1}}
 interface Binding {
     lease: SpriteLease; target: SpriteTargetPort; element: HTMLElement; anchorId: string;
     canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; bubble: HTMLDivElement;
     side: SpriteSide; offsetX: number; offsetY: number; originX: number; originY: number;
     signature: string; width: number; height: number; suppressed: boolean; started: number;
+    showWhenHidden: boolean;
+    pair?: SpritePlaceOptions['pair'];
     settle?: (result: GuideResult) => void;
     onLost?: (reason: string) => void; removeAbort?: () => void;
+}
+
+/** Clamp the whole row so companions keep their order, gap and shared baseline at viewport edges. */
+export function spritePairPositions(rect: {left: number; top: number; right: number; bottom: number},
+    sizes: readonly [{width: number; height: number}, {width: number; height: number}],
+    viewport: {width: number; height: number}) {
+    const gap = 12, margin = 12;
+    const width = sizes[0].width + gap + sizes[1].width, height = Math.max(sizes[0].height, sizes[1].height);
+    let x = (rect.left + rect.right - width) / 2, y = rect.bottom + gap;
+    if (rect.right - rect.left >= width + margin * 2 && rect.bottom - rect.top >= height * 2 + margin * 2) {
+        x = rect.left + margin;
+        y = Math.min(rect.bottom, viewport.height) - height - margin;
+    } else if (y + height > viewport.height && rect.top - height - gap >= margin) {
+        y = rect.top - height - gap;
+    }
+    x = Math.max(margin, Math.min(Math.max(margin, viewport.width - width - margin), x));
+    y = Math.max(margin, Math.min(Math.max(margin, viewport.height - height - margin), y));
+    return {positions: [{x, y: y + height - sizes[0].height}, {x: x + sizes[0].width + gap, y: y + height - sizes[1].height}],
+        bounds: {left: x, right: x + width, top: y, bottom: y + height}};
+}
+
+function validPair(pair: SpritePlaceOptions['pair']) {
+    return pair === undefined || !!pair && typeof pair.id === 'string' && pair.id.length > 0 && [0, 1].includes(pair.index);
 }
 export function spritePosition(rect: {left: number; top: number; right: number; bottom: number},
     width: number, height: number, side: SpriteSide, viewport: {width: number; height: number}, dx = 0, dy = 0) {
@@ -81,6 +107,7 @@ export class GuideSprites {
         if (matches.length !== 1) return {result: this.record('unavailable', anchorId, 'sprite-unavailable')};
         const side = options.side ?? 'right';
         if (!['left', 'right', 'top', 'bottom', 'center'].includes(side) ||
+            !validPair(options.pair) ||
             ![options.offsetX ?? 0, options.offsetY ?? 0].every(Number.isFinite) ||
             (options.message !== undefined && (typeof options.message !== 'string' || options.message.length > 4096))) {
             return {result: this.record('unavailable', anchorId, 'invalid-sprite-placement')};
@@ -112,7 +139,8 @@ export class GuideSprites {
         const lease = {id: ++this.serial, spriteId: target.id};
         const binding: Binding = {lease, target, element: anchor.element, anchorId, canvas, context, bubble, side,
             offsetX: options.offsetX ?? 0, offsetY: options.offsetY ?? 0, originX: target.x ?? 0, originY: target.y ?? 0,
-            signature: '', width: 0, height: 0, suppressed: false, started: this.document.defaultView!.performance.now(), onLost: options.onLost};
+            signature: '', width: 0, height: 0, suppressed: false, started: this.document.defaultView!.performance.now(),
+            showWhenHidden: options.showWhenHidden === true, pair: options.pair, onLost: options.onLost};
         const pending = new Promise<GuideResult>(resolve => {binding.settle = resolve;});
         this.bindings.set(lease.id, binding);
         if (options.signal) {
@@ -124,6 +152,31 @@ export class GuideSprites {
         this.schedule();
         const result = await pending;
         return result.status === 'completed' && this.bindings.has(lease.id) ? {lease, result} : {result};
+    }
+    /** Move an existing actor without replacing its canvas or restarting its VM script. */
+    move(lease: SpriteLease, anchorId: string, options: SpritePlaceOptions = {}): GuideResult {
+        const binding = this.bindings.get(lease.id);
+        if (!binding || binding.lease !== lease) return this.record('unavailable', anchorId, 'sprite-unavailable');
+        const anchor = this.guide.resolveTarget(anchorId);
+        if (!('element' in anchor)) return this.record('unavailable', anchorId, anchor.reason);
+        const side = options.side ?? binding.side;
+        if (!['left', 'right', 'top', 'bottom', 'center'].includes(side) ||
+            !validPair(options.pair) ||
+            ![options.offsetX ?? 0, options.offsetY ?? 0].every(Number.isFinite) ||
+            (options.message !== undefined && (typeof options.message !== 'string' || options.message.length > 4096))) {
+            return this.record('unavailable', anchorId, 'invalid-sprite-placement');
+        }
+        binding.anchorId = anchorId; binding.element = anchor.element; binding.side = side;
+        binding.offsetX = options.offsetX ?? 0; binding.offsetY = options.offsetY ?? 0;
+        binding.originX = binding.target.x ?? 0; binding.originY = binding.target.y ?? 0;
+        binding.bubble.textContent = options.message ?? '';
+        if (options.showWhenHidden !== undefined) binding.showWhenHidden = options.showWhenHidden === true;
+        if (options.pair !== undefined) binding.pair = options.pair;
+        const transition = binding.pair || this.document.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? '' : 'left 300ms ease, top 300ms ease';
+        binding.canvas.style.transition = transition; binding.bubble.style.transition = transition;
+        this.update(binding);
+        return this.bindings.has(lease.id) ? this.record('completed', anchorId, 'sprite-presented') :
+            this.record('unavailable', anchorId, 'sprite-unavailable');
     }
     private signature(target: SpriteTargetPort) {
         const costume = target.getCostumes?.()[target.currentCostume || 0];
@@ -170,18 +223,36 @@ export class GuideSprites {
         }
         if (!binding.suppressed) return;
         const view = this.document.defaultView!;
+        if (binding.pair) {
+            const pair = [...this.bindings.values()].filter(other => other.pair?.id === binding.pair!.id)
+                .sort((a, b) => a.pair!.index - b.pair!.index);
+            if (pair.length !== 2 || pair[0]!.pair!.index !== 0 || pair[1]!.pair!.index !== 1 ||
+                pair.some(other => !other.suppressed || other.anchorId !== binding.anchorId)) {
+                canvas.style.display = 'none'; binding.bubble.style.display = 'none'; return;
+            }
+            const row = spritePairPositions(binding.element.getBoundingClientRect(),
+                [pair[0]!, pair[1]!], {width: view.innerWidth, height: view.innerHeight});
+            for (let index = 0; index < pair.length; index++) this.render(pair[index]!, row.positions[index]!, row.bounds);
+            return;
+        }
         const position = spritePosition(binding.element.getBoundingClientRect(), binding.width, binding.height, binding.side,
             {width: view.innerWidth, height: view.innerHeight},
             binding.offsetX + (target.x ?? 0) - binding.originX, binding.offsetY - (target.y ?? 0) + binding.originY);
+        this.render(binding, position, {left: position.x, right: position.x + binding.width,
+            top: position.y, bottom: position.y + binding.height});
+    }
+    private render(binding: Binding, position: {x: number; y: number}, speechAnchor: {left: number; right: number; top: number; bottom: number}) {
+        const {target, canvas} = binding;
+        const view = this.document.defaultView!;
         canvas.style.left = position.x + 'px'; canvas.style.top = position.y + 'px';
         canvas.style.opacity = String(Math.max(0, Math.min(1, 1 - (target.effects?.ghost || 0) / 100)));
-        canvas.style.display = target.visible ? 'block' : 'none';
+        const visible = target.visible || binding.showWhenHidden;
+        canvas.style.display = visible ? 'block' : 'none';
         const bubble = binding.bubble;
-        bubble.style.display = target.visible && bubble.textContent ? 'block' : 'none';
+        bubble.style.display = visible && bubble.textContent ? 'block' : 'none';
         if (bubble.style.display !== 'none') {
             const box = bubble.getBoundingClientRect();
-            const speech = spritePosition({left: position.x, right: position.x + binding.width,
-                top: position.y, bottom: position.y + binding.height}, box.width, box.height, 'top',
+            const speech = spritePosition(speechAnchor, box.width, box.height, 'top',
             {width: view.innerWidth, height: view.innerHeight});
             bubble.style.left = speech.x + 'px'; bubble.style.top = speech.y + 'px';
         }

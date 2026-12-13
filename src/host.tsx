@@ -6,12 +6,20 @@ import {Guide, type GuideTarget} from './core.js';
 import {createGuideExtensionClass, GUIDE_EXTENSION_ID} from './extension.js';
 import {GuideSprites, type SpriteRuntimePort} from './sprites.js';
 import {NextLessonButton} from './next.js';
+import {LessonController, type GuideLesson, type LessonVm} from './lesson.js';
+import {LessonView} from './lesson-view.js';
+import {loadLessonManifest} from './lesson-manifest.js';
 export interface EventPort {on?(event: string, listener: (...args: unknown[]) => void): unknown;
     isActiveThread?(thread: unknown): boolean;
     off?(event: string, listener: (...args: unknown[]) => void): unknown;
     removeListener?(event: string, listener: (...args: unknown[]) => void): unknown}
 export interface GuideVm extends EventPort {
     runtime?: EventPort & SpriteRuntimePort;
+    addSprite?: LessonVm['addSprite'];
+    deleteSprite?: LessonVm['deleteSprite'];
+    setEditingTarget?: LessonVm['setEditingTarget'];
+    getEditingTarget?: LessonVm['getEditingTarget'];
+    editingTarget?: LessonVm['editingTarget'];
     extensionManager?: {
         addBuiltinExtension(id: string, extension: ReturnType<typeof createGuideExtensionClass>): void;
         isExtensionLoaded(id: string): boolean;
@@ -29,7 +37,10 @@ export interface EditorGuideOptions {
     getBlockly?: () => Promise<{getMainWorkspace?(): WorkspacePort}>;
     onError?: (error: unknown) => void;
 }
-interface Bridge {guide: Guide | null; sprites: GuideSprites | null; next: NextLessonButton | null; locale: string}
+export interface LessonHandle {controller: LessonController; close(): void}
+export interface LessonViewOptions {container?: HTMLElement; onClose?(): void}
+interface Bridge {guide: Guide | null; sprites: GuideSprites | null; next: NextLessonButton | null; locale: string;
+    openLesson?: (lesson: GuideLesson, options?: LessonViewOptions) => LessonHandle}
 const bridges = new WeakMap<object, Bridge>();
 function bridgeFor(vm: GuideVm): Bridge | null {
     const manager = vm.extensionManager;
@@ -46,6 +57,13 @@ function bridgeFor(vm: GuideVm): Bridge | null {
 }
 /** Register before project loading; rendering attaches later through the workspace port. */
 export function installGuideExtension(vm: GuideVm): boolean {return Boolean(bridgeFor(vm));}
+export function openGuideLesson(vm: GuideVm, lesson: GuideLesson, options?: LessonViewOptions): LessonHandle {
+    const bridge = bridges.get(vm);
+    if (!bridge?.openLesson) throw new Error('Editor guide is not attached');
+    return bridge.openLesson(lesson, options);
+}
+export {LessonController, LessonView, loadLessonManifest};
+export type {GuideLesson, LessonVm};
 export function GuideView({guide, locale = 'en'}: {guide: Guide; locale?: string}) {
     const [snapshot, setSnapshot] = useState(guide.snapshot);
     useLayoutEffect(() => guide.subscribe(() => setSnapshot(guide.snapshot())), [guide]);
@@ -85,11 +103,19 @@ export function GuideView({guide, locale = 'en'}: {guide: Guide; locale?: string
 /** Own GUI target matching here; callers only provide public DOM and Blockly ports. */
 export function editorTargets(document: Document, getWorkspace: () => WorkspacePort | undefined): GuideTarget[] {
     return [
+        {id: 'editor.fileMenu', label: 'ファイルメニュー / File menu',
+            resolve: () => [...document.querySelectorAll('[class*="menu-bar_file-group"] [class*="menu-bar_collapsible-label"]')]
+                .filter(element => ['ファイル', 'File'].includes(element.textContent?.trim() || ''))
+                .map(element => element.parentElement!).filter(Boolean)},
+        {id: 'editor.pair', label: 'ペアプログラミング / Pair programming',
+            resolve: () => [...document.querySelectorAll('button.tw-pair-trigger')]},
+        {id: 'editor.account', label: 'アカウント / Accounts',
+            resolve: () => [...document.querySelectorAll('button.tw-pair-account-trigger')]},
         {id: 'editor.greenFlag', label: '緑の旗 / Green flag',
             resolve: () => [...document.querySelectorAll('[data-testid="green-flag"], img[class*="green-flag_green-flag"]')]},
         {id: 'sprite.list', label: 'スプライト一覧 / Sprites',
             resolve: () => [...document.querySelectorAll('[class*="sprite-selector_items-wrapper"]')]},
-        {id: 'project.search', label: '作品全体の検索 / Project search',
+        {id: 'project.search', label: '作品全体からのキーワード検索 / Project-wide keyword search',
             resolve: () => [...document.querySelectorAll('input[aria-label="作品全体を検索"], input[aria-label="Search project"]')]},
         {id: 'code.find', label: 'コードの検索 / Find in code',
             resolve: () => [...document.querySelectorAll('input.sa-find-input')]},
@@ -113,11 +139,38 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
     document.body.appendChild(container);
     let workspace: WorkspacePort | undefined;
     let disposed = false;
+    let activeLesson: LessonHandle | null = null;
     const disposals: Array<() => void> = [];
+    bridge.openLesson = (lesson, options = {}) => {
+        if (disposed || !vm.runtime || !vm.addSprite || !vm.setEditingTarget ||
+            (!vm.getEditingTarget && !('editingTarget' in vm))) throw new Error('Lesson sprite APIs are unavailable');
+        if (activeLesson?.controller.lesson.id === lesson.id) return activeLesson;
+        activeLesson?.close();
+        const surface = options.container || document.createElement('div');
+        if (surface.ownerDocument !== document) throw new Error('Lesson must use the editor document');
+        const controller = new LessonController(lesson, vm as LessonVm, sprites);
+        if (!options.container) {
+            surface.dataset.twGuideLessonWindow = 'true';
+            surface.style.cssText = 'position:fixed;right:16px;top:60px;width:min(560px,calc(100vw - 32px));height:min(680px,calc(100vh - 80px));z-index:2147482990;resize:both;overflow:hidden;';
+            document.body.appendChild(surface);
+        }
+        let closed = false;
+        const handle: LessonHandle = {controller, close() {
+            if (closed) return; closed = true;
+            controller.dispose(); ReactDOM.unmountComponentAtNode(surface);
+            if (!options.container) surface.remove();
+            if (activeLesson === handle) activeLesson = null;
+            options.onClose?.();
+        }};
+        activeLesson = handle;
+        ReactDOM.render(<LessonView controller={controller} locale={locale} onClose={handle.close}/>, surface);
+        return handle;
+    };
     try {
         for (const target of targets || editorTargets(document, () => workspace)) disposals.push(guide.register(target));
         ReactDOM.render(<GuideView guide={guide} locale={locale} />, container);
     } catch (error) {
+        bridge.openLesson = undefined;
         guide.dispose(); sprites.dispose(); next.hide();
         for (const cleanup of disposals.reverse()) cleanup();
         ReactDOM.unmountComponentAtNode(container);
@@ -143,6 +196,7 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
     const dispose = () => {
         if (disposed) return;
         disposed = true;
+        activeLesson?.close(); bridge.openLesson = undefined;
         guide.dispose(); sprites.dispose(); next.hide();
         for (const cleanup of disposals.splice(0).reverse()) cleanup();
         ReactDOM.unmountComponentAtNode(container);
@@ -168,6 +222,24 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
                         disposals.push(() => current.removeChangeListener?.(changed));
                     }
                 }
+            }
+            if (!disposed) {
+                const pageURL = document.defaultView?.location.href;
+                const source = pageURL && new URL(pageURL).searchParams.get('twPlusLesson');
+                if (source) void loadLessonManifest(source, pageURL!).then(lesson => {
+                    if (!disposed) bridge.openLesson?.(lesson);
+                }).catch(error => {
+                    if (disposed) return;
+                    const notice = document.createElement('div');
+                    notice.setAttribute('role', 'alert'); notice.dataset.twGuideLessonError = 'true';
+                    notice.style.cssText = 'position:fixed;right:16px;top:60px;max-width:440px;padding:16px;background:white;color:#222;border:2px solid #7051b5;border-radius:12px;z-index:2147482990;';
+                    notice.textContent = locale.startsWith('ja') ? '講座を開けませんでした。教材のURLと接続を確認して、ページを開き直してください。' :
+                        'The lesson could not be opened. Check the lesson URL and connection, then reload this page.';
+                    const close = document.createElement('button'); close.type = 'button';
+                    close.textContent = locale.startsWith('ja') ? '閉じる' : 'Close';
+                    close.onclick = () => notice.remove(); notice.appendChild(close); document.body.appendChild(notice);
+                    disposals.push(() => notice.remove()); onError?.(error);
+                });
             }
             return !disposed;
         } catch (error) {dispose(); onError?.(error); return false;}

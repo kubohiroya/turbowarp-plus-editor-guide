@@ -2,9 +2,37 @@
 
 Issue: https://github.com/kubohiroya/turbowarp-plus-editor/issues/724
 
+会話形式の講座と「とびだすガイド」: [入門講座 #5](https://github.com/kubohiroya/turbowarp-plus-guides-intro/issues/5#issuecomment-7661821655)
+
 案内UI、対象照合、実操作待ち、Scratchブロック、破棄を所有する独立MPL-2.0パッケージ。EditorはVM・document・公開APIを渡します。
 
 Joyride 3.2.0と共有React 16.14を使用します。GUIの内部モジュールやCSSはimportしません。起動だけでは案内を表示せず、作品の明示的な呼出しで表示します。
+
+講座URLを指定した場合は会話画面を開きます。実スプライトを追加するのは、学習者が「とびだすガイド」にチェックを入れたときです。
+
+## 会話形式の講座
+
+`openGuideLesson(vm, lesson, {container?, onClose?})` は、既存のGuide接続に講座を開きます。`LessonController` が4セクションと発話位置・閲覧履歴・実スプライトの準備を管理し、`LessonView` がタイトルとチェックボックス、概要、ページャー、LINE形式の会話、前後ボタンを表示します。講座画面の中に模擬Editorを作りません。
+
+`loadLessonManifest(source, pageURL)` は宣言的な教材JSONを読みます。`twPlusLesson=<教材JSONのURL>` をEditorのURLに付けた場合も同じ経路を使います。HTTPは同一オリジンかループバックに限定し、通常はHTTPSを使います。スプライト・画像は教材JSONと同じオリジンから取得します。教材は登録済みの対象名を指定し、CSSセレクターやJavaScriptを渡しません。
+
+教材JSONの `isolateBroadcasts: true` は、練習スプライト内のメッセージID・名前・送信・受信を、一回の講座読み込みごとの識別子で揃えます。既存作品の同名メッセージを誤って起動しないための指定です。同じ講座画面のオン・オフでは識別子を保ちます。標準のsprite3だけを対象とし、変数・リスト・画像や既存作品は書き換えません。学習者が後からメッセージ名を既存作品と同じに変更した場合まで隔離するものではありません。
+
+教材は `version: 1`、`id`、`title`、`summary`、練習用 `.sprite3` の `sprite`、`pura` と `moko` の `actors`、四つの `sections` を持ちます。各発話には一意の `id`、`actor`、`text`、二人の `placement` を指定し、任意で `stamp` と `links` を付けます。素材の取得は遅延し、会話を読むだけではスプライトを追加しません。入門リポジトリの `story/talk-lessons/keyword-search.json` が詳細な実例です。
+
+プラを左、モコを右に並べ、二人を一組として配置します。話者やセリフの長さが変わっても立ち位置は変えません。教材の `placement.pura.target` と `placement.moko.target` には同じ操作場所を指定し、案内先が変わるときだけ二人を一緒に移します。以前の教材の左右・上下の交互指定は採用せず、別々の対象が指定された発話では直前の共有対象を保ちます。移動時の飛行アニメーションは使いません。画面端の補正も一組で行い、間隔と足元を揃えます。
+
+オンにすると、公開VM APIの `addSprite` で練習用スプライトと案内役を追加し、`setEditingTarget` で練習用スプライトを選びます。固定VMの `editingTarget`、または対応ホストの `getEditingTarget` で選択を確認した後、実rendererのピクセルをGuideの表示へ出します。既存ターゲットの削除・作品全体の読み直し・緑の旗の自動実行は行いません。
+
+`GuideSprites.move` は同じcanvasを保って別の操作場所へ移動します。移動を減らすOS設定を尊重します。講座用の案内役は `showWhenHidden` でGuide上に表示し、保存上は非表示のままにします。案内中にSB3を保存しても、再読込時に案内役がステージへ勝手に現れません。通常のGuideブロックは従来どおりVMの表示状態に従います。
+
+オフ・全停止では案内表示だけを閉じ、練習用コード・編集内容・会話位置は保持します。再オンで同じスプライトを再利用し、削除された講座用スプライトや案内役だけを再作成できます。作成途中のオフ、二重操作、作品切り替え、破棄を区別し、前の作品の遅延インポートは、所有IDを照合して削除をホストへ依頼します。ホストの削除確認を取り消した場合は、残ったスプライトを確認する案内を表示します。作品切り替え後は以前のIDを使いません。
+
+会話欄の末尾を読んでいる場合だけ新しい発話を追います。過去の会話を読んでいる間は閲覧位置を保ち、「会話の末尾へ」で戻れます。講座ボタン上の左右キーはアクション、上下キーはセクションを移動します。入力欄・IME・Editorのキー操作や会話欄のスクロールを取りません。会話履歴は開いている講座画面の中で保持し、ページ再読込やSB3保存をまたいで復元する機能は含みません。
+
+作品全体からのキーワード検索を使う講座では新しいレイアウトを開きます。対象のパネルが非表示・未提供の場合や、追加・選択に失敗した場合は会話を残して状態を表示します。「次」を押すことと、実操作や課題を完了することは別です。
+
+実Editorの検証は `GUIDE_LESSON_EDITOR_URL='http://127.0.0.1:8613/editor.html?locale=ja&twPlusStandardLayout=1&twPlusLesson=/lessons/keyword-search.json' node --test test/lesson.integration.ts` で行います。固定したEditor・GUIとビルド済みのこのパッケージを組み合わせ、画面を表示しないChromiumで検証します。テスト用VMの結果だけを実Editorの証拠にしません。
 
 通常の保存・Undo・基本ブロックは制限しません。能力マスク、課題の編集制限、教員管理は後続の別タスクです。
 
@@ -45,9 +73,9 @@ Joyride 3.2.0と共有React 16.14を使用します。GUIの内部モジュー�
 
 デバッガのログ・変数確認等を併用できます。VM全体の一時停止・ステップ実行はガイド役のVM動作にも及びます。全停止や作品読込はGuideを解除します。チェックアウト、pull後の再読込、別作品を開く等、実行対象を置き換える操作で同じ実行の継続は保証しません。既存のフォルダ連携は実行中の外部変更適用を保留します。独立したデバッグ停止やブランチ切替後のシーン再開は別の実行状態管理が必要です。
 
-標準対象は `editor.greenFlag`、`sprite.list`、`project.search`、`code.find`、`code.workspace`。`code.find` はコードエリア上の「検索 (Ctrl+F)」、`project.search` は標準レイアウトのメニューバーにある作品全体の検索です。対象が提供・表示されていない場合は `unavailable` です。実操作の完了と学習課題の達成は別です。緑の旗は作品を再開始するため、実行を維持する教材ではworkspace等を案内します。
+標準対象は `editor.greenFlag`、`sprite.list`、`project.search`、`code.find`、`code.workspace`、`editor.fileMenu`、`editor.pair`、`editor.account`。最後の三つは、ファイルメニュー、ペア作業ボタン、アカウントボタンです。`code.find` はコードエリア上の「検索 (Ctrl+F)」、`project.search` は標準レイアウトのメニューバーにある作品全体からのキーワード検索です。対象が提供・表示されていない場合は `unavailable` です。実操作の完了と学習課題の達成は別です。緑の旗は作品を再開始するため、実行を維持する教材ではworkspace等を案内します。
 
-`examples/guide-intro.ts` は、案内を待つreceiverと無関係に動き続ける時計を持つ最小SB3を生成します。紙芝居の既存 `broadcastMessageAndWait` からreceiverを呼び、Guide操作後に物語を再開します。この経路は対応版で `dsl4Runtime` と `dsl4BroadcastMessageAndWait` を明示的に有効にする必要があります。Custom Actionの30秒timeoutを延長して代用しません。教材用プリセットは未実装です。
+`examples/guide-intro.ts` は、案内を待つreceiverと無関係に動き続ける時計を持つ最小SB3を生成します。紙芝居の既存 `broadcastMessageAndWait` からreceiverを呼び、Guide操作後に物語を再開します。この経路は対応版で `dsl4Runtime` と `dsl4BroadcastMessageAndWait` を明示的に有効にする必要があります。Custom Actionの30秒timeoutを延長して代用しません。会話形式の講座は前述の `openGuideLesson` を使います。
 
 ## 次の教材へのボタン
 
