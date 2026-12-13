@@ -4,6 +4,39 @@ import test from 'node:test';
 import {build} from 'esbuild';
 import {chromium} from '@playwright/test';
 const html = '<!doctype html><html><head><meta charset="utf-8"></head><body><div id="stage" style="width:480px;height:360px;background:#eee">Stage</div><button data-testid="green-flag" style="position:absolute;left:520px;top:60px">Green flag</button><div id="workspace" style="position:absolute;left:520px;top:140px;width:350px;height:300px">Workspace</div><input class="sa-find-input" aria-label="Find" style="position:absolute;left:520px;top:10px"></body></html>';
+test('moving a dedicated lesson actor preserves its canvas and saved visibility', async t => {
+    const bundle = await build({entryPoints: ['test/browser-fixture.ts'], bundle: true, write: false,
+        platform: 'browser', target: 'es2017', define: {'process.env.NODE_ENV': '"production"'}});
+    const browser = await chromium.launch({headless: true}); t.after(() => browser.close());
+    const page = await browser.newPage({reducedMotion: 'reduce'});
+    await page.setContent(html); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    await page.evaluate(async () => {
+        const f = (window as any).fixture; await f.attachment.ready;
+        f.actor.visible = false;
+        const result = await f.attachment.sprites.place(f.actor.id, 'code.workspace', {message: 'First', showWhenHidden: true});
+        f.lease = result.lease; f.canvas = document.querySelector('[data-tw-guide-sprite]');
+    });
+    assert.equal(await page.locator('[data-tw-guide-sprite]').isVisible(), true);
+    const before = await page.locator('[data-tw-guide-sprite]').boundingBox();
+    assert.equal(await page.evaluate(() => {
+        const f = (window as any).fixture;
+        return f.attachment.sprites.move(f.lease, 'editor.greenFlag', {side: 'left', message: 'Second'}).status;
+    }), 'completed');
+    assert.notDeepEqual(await page.locator('[data-tw-guide-sprite]').boundingBox(), before);
+    assert.equal(await page.locator('[data-tw-guide-speech]').textContent(), 'Second');
+    assert.deepEqual(await page.evaluate(() => {
+        const f = (window as any).fixture;
+        return {same: f.canvas === document.querySelector('[data-tw-guide-sprite]'), visible: f.actor.visible,
+            transition: f.canvas.style.transition};
+    }), {same: true, visible: false, transition: ''});
+    assert.equal(await page.evaluate(() => {
+        const f = (window as any).fixture;
+        return f.attachment.sprites.move(f.lease, 'missing').status;
+    }), 'unavailable');
+    await page.evaluate(() => (window as any).fixture.attachment.dispose());
+    assert.equal(await page.locator('[data-tw-guide-sprite]').count(), 0);
+    assert.equal(await page.evaluate(() => (window as any).fixture.actor.visible), false);
+});
 test('real Joyride with shared React 16 waits for operations and cleans up all lifecycle paths', async t => {
     assert.notEqual(process.env.E2E_HEADED, '1'); assert.notEqual(process.env.E2E_NATIVE, '1');
     assert.notEqual(process.env.TW_PLUS_NATIVE_INPUT, '1');
