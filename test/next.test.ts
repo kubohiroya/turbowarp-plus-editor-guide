@@ -17,6 +17,16 @@ test('the next URL keeps the current Editor, its language and enabled features, 
     assert.equal(url.searchParams.get('twPlusLocalGit'), '1');
     assert.equal(url.searchParams.get('twPlusWorkspaceMinimap'), '1');
     assert.equal(url.searchParams.getAll('project_url').length, 1);
+    assert.equal(url.searchParams.get('autoplay'), '1');
+});
+test('next lessons preserve an explicit screen mode and autoplay opt-out', () => {
+    for (const screen of ['editor', 'player', 'fullscreen']) {
+        const built = buildNextLessonUrl(`${editor}?screen=${screen}&autoplay=0`, {projectUrl: 'https://b.example/2.sb3'});
+        assert.ok('url' in built);
+        const url = new URL(built.url);
+        assert.equal(url.searchParams.get('screen'), screen);
+        assert.equal(url.searchParams.get('autoplay'), '0');
+    }
 });
 test('a relative project resolves against the Editor page and the locale is filled only when absent', () => {
     const relative = buildNextLessonUrl(`${editor}?lang=en`, {projectUrl: 'lessons/2.sb3', locale: 'ja'});
