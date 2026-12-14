@@ -1,5 +1,15 @@
 # TurboWarp Plus Editor Guide
 
+[English](README.md) | 日本語
+
+TurboWarp Plus EditorのUIを論理名で案内する独立MPL-2.0パッケージです。Scratch拡張からガイド役のスプライトとセリフをステージ外に表示し、ユーザーの操作を待って紙芝居のシーンを進められます。
+
+```sh
+npm install @kubohiroya/turbowarp-plus-editor-guide
+```
+
+Editor側でVM・document・共有Reactを渡す組み込み機能です。機能実装はこのパッケージが所有し、Scratch GUIの内部モジュールはimportしません。
+
 Issue: https://github.com/kubohiroya/turbowarp-plus-editor/issues/724
 
 会話形式の講座と「とびだすガイド」: [入門講座 #5](https://github.com/kubohiroya/turbowarp-plus-guides-intro/issues/5#issuecomment-7661821655)
