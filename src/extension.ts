@@ -17,7 +17,9 @@ export function createGuideExtensionClass(getGuide: () => Guide | null, getLocal
     return class GuideExtension {
         getInfo() {
             const ja = getLocale().startsWith('ja');
-            return {id: GUIDE_EXTENSION_ID, name: ja ? 'Plus Editor 案内' : 'Plus Editor Guide', color1: '#6852b8',
+            return {id: GUIDE_EXTENSION_ID, name: ja ? 'Plus Editor 案内' : 'Plus Editor Guide',
+                // The Editor escapes all three colours into the toolbox XML; a missing one logs a VM error on every palette build.
+                color1: '#6852b8', color2: '#5a479f', color3: '#4e3d8a',
                 blocks: [
                     {opcode: 'show', blockType: 'command', text: ja ? '[TARGET] を案内する [MESSAGE]' : 'guide [TARGET] saying [MESSAGE]',
                         arguments: {TARGET: {type: 'string', menu: 'targets', defaultValue: 'editor.greenFlag'},
