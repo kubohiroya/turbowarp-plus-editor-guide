@@ -111,6 +111,8 @@ test('Scratch blocks return asynchronous outcomes and use registered IDs', async
     const extension = new Extension();
     assert.equal(extension.getInfo().id, GUIDE_EXTENSION_ID);
     assert.equal(extension.getInfo().name, 'Plus Editor 案内');
+    const {color1, color2, color3} = extension.getInfo();
+    for (const colour of [color1, color2, color3]) assert.match(colour, /^#[0-9a-f]{6}$/u);
     assert.equal(extension.available({TARGET: 'editor.target'}), true);
     const result = extension.showAndWait({TARGET: 'editor.target', MESSAGE: '案内', ACTION: 'event:state.changed'});
     guide.notify('editor.target', 'state.changed'); assert.equal(await result, 'completed');
