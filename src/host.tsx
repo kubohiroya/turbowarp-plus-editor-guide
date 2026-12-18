@@ -36,6 +36,8 @@ export interface EditorGuideOptions {
     targets?: readonly GuideTarget[];
     getBlockly?: () => Promise<{getMainWorkspace?(): WorkspacePort}>;
     onError?: (error: unknown) => void;
+    /** Wait for the host layout before mounting a lesson or offering sprite imports. */
+    requestTutorialLayout?: (isCurrent: () => boolean) => Promise<boolean>;
 }
 export interface LessonHandle {controller: LessonController; close(): void}
 export interface LessonViewOptions {container?: HTMLElement; onClose?(): void}
@@ -123,7 +125,7 @@ export function editorTargets(document: Document, getWorkspace: () => WorkspaceP
             resolve: () => getWorkspace()?.getInjectionDiv?.() || null}
     ];
 }
-export function attachEditorGuide({vm, document, locale = 'en', targets, getBlockly, onError}: EditorGuideOptions) {
+export function attachEditorGuide({vm, document, locale = 'en', targets, getBlockly, onError, requestTutorialLayout}: EditorGuideOptions) {
     const manager = vm.extensionManager;
     if (!manager?.addBuiltinExtension || !document?.body) {
         return {guide: null, ready: Promise.resolve(false), dispose() {}};
@@ -152,18 +154,31 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
         if (!options.container) {
             surface.dataset.twGuideLessonWindow = 'true';
             surface.style.cssText = 'position:fixed;right:16px;top:60px;width:min(560px,calc(100vw - 32px));height:min(680px,calc(100vh - 80px));z-index:2147482990;resize:both;overflow:hidden;';
-            document.body.appendChild(surface);
         }
+        let mounted = false;
         let closed = false;
         const handle: LessonHandle = {controller, close() {
             if (closed) return; closed = true;
-            controller.dispose(); ReactDOM.unmountComponentAtNode(surface);
+            controller.dispose();
+            if (mounted) ReactDOM.unmountComponentAtNode(surface);
             if (!options.container) surface.remove();
             if (activeLesson === handle) activeLesson = null;
             options.onClose?.();
         }};
         activeLesson = handle;
-        ReactDOM.render(<LessonView controller={controller} locale={locale} onClose={handle.close}/>, surface);
+        const isCurrent = () => !closed && !disposed && activeLesson === handle;
+        const mount = (accepted: boolean) => {
+            if (!isCurrent()) return;
+            if (!accepted) {handle.close(); return;}
+            if (!options.container) document.body.appendChild(surface);
+            mounted = true;
+            ReactDOM.render(<LessonView controller={controller} locale={locale} onClose={handle.close}/>, surface);
+        };
+        if (requestTutorialLayout) {
+            void requestTutorialLayout(isCurrent).then(mount).catch(error => {
+                if (isCurrent()) {handle.close(); onError?.(error);}
+            });
+        } else mount(true);
         return handle;
     };
     try {
