@@ -50,3 +50,42 @@ test('conversation preserves reading position, reveals section changes and survi
         return log.scrollHeight - log.scrollTop - log.clientHeight < 2;
     });
 });
+
+test('a pending, declined or superseded layout switch never mounts a lesson or imports sprites', async t => {
+    const bundle = await build({stdin: {resolveDir: process.cwd(), loader: 'tsx', contents: `
+        import {attachEditorGuide, openGuideLesson} from './src/host';
+        const decisions = [];
+        const load = async () => {throw new Error('Unexpected import');};
+        const vm = {runtime: {targets: []}, addSprite: load, editingTarget: {}, setEditingTarget() {},
+            extensionManager: {addBuiltinExtension() {}, isExtensionLoaded: () => true}};
+        const attachment = attachEditorGuide({vm, document, targets: [], locale: 'ja',
+            requestTutorialLayout: current => new Promise(resolve => decisions.push({resolve, current}))});
+        const open = id => openGuideLesson(vm, {id, title: id, summary: '概要', sprite: {load},
+            actors: {pura: {name: 'プラ', load}, moko: {name: 'モコ', load}},
+            sections: [0,1,2,3].map(s => ({id: String(s), title: String(s), steps: [
+                {id: String(s), actor: 'pura', text: '案内', placement: {pura: {target:'a'}, moko: {target:'b'}}}
+            ]}))});
+        window.testLayout = {open, decisions, attachment};
+    `}, bundle: true, write: false, platform: 'browser', target: 'es2017', define: {'process.env.NODE_ENV': '"production"'}});
+    const browser = await chromium.launch({headless: true}); t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.setContent('<body></body>');
+    await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    const result = await page.evaluate(async () => {
+        const {open, decisions, attachment} = (window as any).testLayout;
+        await attachment.ready;
+        const visible = () => !!document.querySelector('[data-tw-guide-lesson-window]');
+        open('first');
+        const pending = visible();
+        decisions[0].resolve(false); await Promise.resolve();
+        const cancelled = visible();
+        open('second'); open('third');
+        decisions[1].resolve(true); await Promise.resolve();
+        const superseded = visible() || decisions[1].current();
+        decisions[2].resolve(true); await Promise.resolve();
+        const accepted = visible() && document.body.innerText.includes('third');
+        attachment.dispose();
+        return [pending, cancelled, superseded, accepted, visible()];
+    });
+    assert.deepEqual(result, [false, false, false, true, false]);
+});
