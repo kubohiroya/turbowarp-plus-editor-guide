@@ -80,6 +80,27 @@ test('off and on preserve the conversation and practice target without duplicate
     f.controller.dispose();
 });
 
+test('only the visible external speech can dim the current line', async () => {
+    const f = fixture(); await f.controller.setEnabled(true);
+    const outside = () => f.controller.snapshot().speechOutside;
+    const first = f.presentations.at(-1)!.options.pair!.onSpeechVisible!;
+    assert.equal(outside(), false);
+    first(true);
+    assert.equal(outside(), true);
+    f.controller.action(1);
+    first(true);
+    assert.equal(outside(), false);
+    const next = f.presentations.at(-2)!.options.pair!.onSpeechVisible!;
+    next(true);
+    assert.equal(outside(), true);
+    next(false);
+    assert.equal(outside(), false);
+    next(true);
+    await f.controller.setEnabled(false);
+    next(true);
+    assert.equal(outside(), false);
+});
+
 test('speakers share an ordered pair and only a shared operation target moves them', async () => {
     const f = fixture(); await f.controller.setEnabled(true);
     const row = () => f.presentations.slice(-2);

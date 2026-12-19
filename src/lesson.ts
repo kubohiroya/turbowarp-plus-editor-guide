@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import type {GuideSprites, SpriteLease, SpritePlaceOptions, SpriteRuntimePort, SpriteTargetPort} from './sprites.js';
+import type {GuidePoint} from './point.js';
 
 export interface LessonSprite {
     /** Supply one sprite3 archive, not a project that replaces the learner's work. */
@@ -10,6 +11,7 @@ export interface LessonStep {
     id: string;
     actor: string;
     text: string;
+    point?: GuidePoint;
     stamp?: {src: string; alt: string};
     links?: readonly {label: string; url: string}[];
     placement: Record<string, {target: string; side?: SpritePlaceOptions['side']; offsetX?: number; offsetY?: number}>;
@@ -54,6 +56,7 @@ export interface LessonSnapshot {
     history: readonly string[];
     reveal: number;
     enabled: boolean;
+    speechOutside: boolean;
     status: 'off' | 'preparing' | 'on' | 'error';
     error: 'sprite-import' | 'sprite-selection' | 'guide-target' | 'guide-sprite' | 'project-changed' | null;
 }
@@ -64,7 +67,7 @@ export class LessonController {
     readonly lesson: GuideLesson;
     private readonly vm: LessonVm;
     private readonly sprites: Presenter;
-    private state: LessonSnapshot = {section: 0, action: 0, history: [], reveal: 0, enabled: false, status: 'off', error: null};
+    private state: LessonSnapshot = {section: 0, action: 0, history: [], reveal: 0, enabled: false, speechOutside: false, status: 'off', error: null};
     private listeners = new Set<() => void>();
     private ids = new Map<string, string>();
     private leases = new Map<string, SpriteLease>();
@@ -123,6 +126,7 @@ export class LessonController {
         for (const key of Object.keys(this.lesson.actors)) this.target(this.ids.get(key))?.setVisible?.(false);
     }
     private release() {
+        this.state.speechOutside = false;
         this.presentation?.abort(); this.presentation = null;
         for (const lease of this.leases.values()) this.sprites.release(lease, 'lesson-hidden');
         this.leases.clear(); this.hideActors();
@@ -210,11 +214,19 @@ export class LessonController {
         const anchor = this.pairAnchor();
         if (!this.presentation) this.presentation = new AbortController();
         const signal = this.presentation.signal;
+        const onSpeechVisible = (visible: boolean) => {
+            if (signal.aborted || this.disposed || epoch !== this.epoch || this.state.speechOutside === visible) return;
+            this.state.speechOutside = visible;
+            this.emit();
+        };
         for (const [index, actor] of ['pura', 'moko'].entries()) {
             if (epoch !== this.epoch || this.disposed || !this.state.enabled) return;
             const target = this.target(this.ids.get(actor));
             if (!target) {this.fail('guide-sprite'); return;}
-            const options: SpritePlaceOptions = {side: 'bottom', pair: {id: 'lesson:' + this.ids.get('lesson'), index: index as 0 | 1},
+            const practiceId = this.ids.get('lesson')!;
+            const options: SpritePlaceOptions = {side: 'bottom', pair: {id: 'lesson:' + practiceId, index: index as 0 | 1,
+                ...(actor === step.actor ? {onSpeechVisible} : {}),
+                ...(step.point ? {cue: {point: step.point, practiceId}} : {})},
                 message: actor === step.actor ? step.text : '', signal, showWhenHidden: true,
                 onLost: reason => {if (!signal.aborted && this.state.enabled && !this.disposed) this.fail(reason.startsWith('sprite-') ? 'guide-sprite' : 'guide-target');}};
             const existing = this.leases.get(actor);
@@ -249,6 +261,7 @@ export class LessonController {
         this.changed();
     }
     private changed() {
+        this.state.speechOutside = false;
         this.remember(); this.emit();
         if (this.state.status === 'on') {
             // A pending initial presentation must not leave a stale actor after navigation.

@@ -15,9 +15,13 @@ test('paired canvases stay still through speaker and bubble changes, move togeth
         const sizes=[{width:70,height:90},{width:80,height:72}];
         const sprites = new GuideSprites(guide,{targets,renderer:{canvas:document.createElement('canvas'),
             getBounds:id=>({left:0,right:sizes[id].width,top:sizes[id].height,bottom:0}),updateDrawableVisible(){},
-            extractDrawableScreenSpace(id){const size=sizes[id], imageData=new ImageData(size.width,size.height);imageData.data.fill(255);return {imageData};}}});
+            extractDrawableScreenSpace(id){const size=sizes[id], imageData=new ImageData(size.width,size.height);
+                imageData.data.fill(255);
+                imageData.data[4*(targets[id].currentCostume||0)+3]=0;
+                return {imageData};}}});
         const leases=[];
-        window.pair = {async start(){for(const [index,target] of targets.entries()){const result=await sprites.place(target.id,'workspace',
+        window.pair = {change(){targets[0].currentCostume=1;sizes[0].width=85;sprites.afterExecute();},
+            end(){sprites.dispose();},async start(){for(const [index,target] of targets.entries()){const result=await sprites.place(target.id,'workspace',
             {pair:{id:'lesson',index},showWhenHidden:true,message:index?'First':''});leases.push(result.lease);}},
             update(anchor,speaker,text){leases.forEach((lease,index)=>sprites.move(lease,anchor,{pair:{id:'lesson',index},message:index===speaker?text:''}));}};
     `}, bundle: true, write: false, platform: 'browser', target: 'es2017'});
@@ -27,6 +31,26 @@ test('paired canvases stay still through speaker and bubble changes, move togeth
     await page.addScriptTag({content: bundle.outputFiles[0]!.text});
     await page.evaluate(() => (window as any).pair.start());
     const actors = page.locator('[data-tw-guide-sprite]');
+    const shadows = page.locator('[data-tw-guide-shadow]');
+    const aligned = async () => {
+        assert.equal(await shadows.count(), 2);
+        assert.ok(await actors.evaluateAll(nodes => nodes.every(node => {
+            const actor = node as HTMLCanvasElement;
+            const shadow = document.querySelector<HTMLCanvasElement>('[data-tw-guide-shadow="' + actor.dataset.twGuideSprite + '"]')!;
+            const a = actor.getBoundingClientRect(), s = shadow.getBoundingClientRect();
+            return (shadow.compareDocumentPosition(actor) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+                shadow.getAttribute('aria-hidden') === 'true' && getComputedStyle(shadow).pointerEvents === 'none' &&
+                s.left === a.left + 3 && s.top === a.top + 5 && s.width === a.width && s.height === a.height;
+        })));
+    };
+    const mask = () => page.locator('[data-tw-guide-shadow="pura"]').evaluate(el => {
+        const {data} = (el as HTMLCanvasElement).getContext('2d')!.getImageData(0,0,2,1);
+        return [data[3], data[7]];
+    });
+    await aligned();
+    const alpha = await mask();
+    assert.equal(alpha[0], 0);
+    assert.ok(alpha[1]! > 0 && alpha[1]! < 255);
     const positions = () => actors.evaluateAll(elements => elements.map(element => {
         const rect = element.getBoundingClientRect(); return {x: rect.x, y: rect.y, width: rect.width, height: rect.height};
     }));
@@ -38,6 +62,7 @@ test('paired canvases stay still through speaker and bubble changes, move togeth
     }
     await page.evaluate(() => (window as any).pair.update('search', 0, 'Use the actual search field.'));
     const moved = await positions();
+    await aligned();
     assert.notDeepEqual(moved, before);
     assert.equal(moved[0]!.x - before[0]!.x, moved[1]!.x - before[1]!.x);
     assert.equal(moved[0]!.y - before[0]!.y, moved[1]!.y - before[1]!.y);
@@ -46,4 +71,13 @@ test('paired canvases stay still through speaker and bubble changes, move togeth
     const narrow = await positions();
     assert.equal(narrow[1]!.x - narrow[0]!.x - narrow[0]!.width, 12);
     assert.equal(narrow[0]!.y + narrow[0]!.height, narrow[1]!.y + narrow[1]!.height);
+    await page.evaluate(() => (window as any).pair.change());
+    await aligned();
+    assert.deepEqual(await mask(), [alpha[1], 0]);
+    await page.setViewportSize({width: 920, height: 600});
+    await page.locator('#search').evaluate(el => {el.style.right = '301.09375px';});
+    await page.waitForFunction(() => document.querySelector('[data-tw-guide-sprite]')!.getBoundingClientRect().x > 400);
+    await aligned();
+    await page.evaluate(() => (window as any).pair.end());
+    assert.equal(await shadows.count(), 0);
 });

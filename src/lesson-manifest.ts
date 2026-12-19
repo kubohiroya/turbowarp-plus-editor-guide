@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import type {GuideLesson, LessonActor, LessonDiagram, LessonSection} from './lesson.js';
 import {isolateLessonBroadcasts} from './lesson-sprite.ts';
+import {isGuidePoint} from './point.ts';
 
 export interface LessonManifest {
     version: 1;
@@ -81,6 +82,7 @@ export async function loadLessonManifest(source: string, pageURL: string, reques
             if (!step || typeof step.id !== 'string' || typeof step.text !== 'string' || !Object.prototype.hasOwnProperty.call(actors, step.actor) ||
                 !step.placement || Object.keys(actors).some(actor => !step.placement[actor] ||
                     typeof step.placement[actor]!.target !== 'string')) throw new Error('Invalid lesson step');
+            if (step.point !== undefined && !isGuidePoint(step.point)) throw new Error('Invalid lesson point');
             if (step.stamp && (typeof step.stamp.src !== 'string' || typeof step.stamp.alt !== 'string')) throw new Error('Invalid lesson stamp');
             if (step.links !== undefined && (!Array.isArray(step.links) || step.links.some((link: {label: string; url: string}) => !link ||
                 typeof link.label !== 'string' || typeof link.url !== 'string'))) throw new Error('Invalid lesson references');
