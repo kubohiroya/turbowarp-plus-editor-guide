@@ -21,7 +21,8 @@ async function openLesson(t: TestContext) {
             const lesson = {id:'test', title:'練習の進め方', summary:'この単元の要点', sprite:{load},
                 actors:{pura:actor('プラ'),moko:actor('モコ')},
                 diagrams: mode === 'git' ? ['Gitの機能','Git・GitHubの用語','Plus Editorの機能','FAQ']
-                    .map((category,i) => ({category, title:'図'+i, description:i ? '説明'+i : 'この単元の要点',
+                    .map((category,i) => ({category, title:'図'+i,
+                        description:['この単元の要点','変更前 → 編集中 → 変更後','説明2','説明3'][i],
                         src:'https://help.test/assets/'+i+'.gif', captions:['変更前','編集中','変更後']})) : undefined,
                 sections:['動機','機能','使い方','補足'].map((title,i)=>({id:String(i),title,
                 steps:Array.from({length:5},(_,j)=>({id:i+'-'+j,actor:'pura',text:title+'の例'+j+'。'.repeat(15),
@@ -123,9 +124,12 @@ test('only the selected diagram loads in notes, with automatic animation, reduce
     await button('Git・GitHubの用語').press('Enter');
     await still.waitFor();
     assert.equal(await button('Git・GitHubの用語').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await dialog.locator('figcaption li').allTextContents(), ['変更前','編集中','変更後']);
+    assert.doesNotMatch(await dialog.locator('figcaption').innerText(), /→/);
     await page.emulateMedia({reducedMotion: 'no-preference'});
     await image.evaluate(el => (el as HTMLImageElement).decode());
     assert.ok((await image.getAttribute('src'))!.endsWith('1.gif'));
+    assert.equal(await dialog.locator('figcaption').innerText(), '変更前 → 編集中 → 変更後');
     await page.emulateMedia({reducedMotion: 'reduce'});
     await still.waitFor();
     await button('FAQ').click();

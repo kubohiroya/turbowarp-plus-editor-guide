@@ -33,7 +33,10 @@ export function LessonDiagrams({diagrams, points, view, ja}: Props) {
     const [ready, setReady] = useState(false);
     const poster = useRef<HTMLCanvasElement>(null);
     const item = diagrams[index]!;
-    const description = points.includes(item.description.trim()) ? '' : item.description;
+    const showCaptions = reduced || failed;
+    const duplicate = points.includes(item.description.trim()) ||
+        (showCaptions && item.description === item.captions.join(' → '));
+    const description = duplicate ? '' : item.description;
     useLayoutEffect(() => {
         const update = () => setReduced(motion.matches);
         update();
@@ -70,8 +73,8 @@ export function LessonDiagrams({diagrams, points, view, ja}: Props) {
             {(!reduced || !ready) && <img key={'gif-' + item.src} src={item.src} hidden={reduced}
                 alt={item.captions.join(' → ')} referrerPolicy="no-referrer" onLoad={capture} onError={() => setFailed(true)}/>}
         </>}
-        {(description || reduced || failed) && <figcaption>
-            {(reduced || failed) && <ol>{item.captions.map((line, i) => <li key={i}>{line}</li>)}</ol>}
+        {(description || showCaptions) && <figcaption>
+            {showCaptions && <ol>{item.captions.map((line, i) => <li key={i}>{line}</li>)}</ol>}
             {description}
         </figcaption>}
     </figure>;
