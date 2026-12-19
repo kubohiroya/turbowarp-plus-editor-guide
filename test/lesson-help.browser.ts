@@ -21,7 +21,7 @@ async function openLesson(t: TestContext) {
             const lesson = {id:'test', title:'練習の進め方', summary:'この単元の要点', sprite:{load},
                 actors:{pura:actor('プラ'),moko:actor('モコ')},
                 diagrams: mode === 'git' ? ['Gitの機能','Git・GitHubの用語','Plus Editorの機能','FAQ']
-                    .map((category,i) => ({category, title:'図'+i, description:'説明'+i,
+                    .map((category,i) => ({category, title:'図'+i, description:i ? '説明'+i : 'この単元の要点',
                         src:'https://help.test/assets/'+i+'.gif', captions:['変更前','編集中','変更後']})) : undefined,
                 sections:['動機','機能','使い方','補足'].map((title,i)=>({id:String(i),title,
                 steps:Array.from({length:5},(_,j)=>({id:i+'-'+j,actor:'pura',text:title+'の例'+j+'。'.repeat(15),
@@ -90,7 +90,7 @@ test('lesson help keeps the current line and scroll, isolates keys and opens saf
     assert.ok(await page.locator('.tw-lesson-footer').evaluate(el => el.scrollWidth <= el.clientWidth));
 });
 
-test('only the selected diagram loads in notes, with keyboard playback, stills and a caption fallback', async t => {
+test('only the selected diagram loads in notes, with automatic animation, reduced motion and caption fallback', async t => {
     const {page, button, dialog, line, log} = await openLesson(t);
     const requests: string[] = [];
     await page.route('https://help.test/assets/*.gif', route => {
@@ -113,14 +113,17 @@ test('only the selected diagram loads in notes, with keyboard playback, stills a
     await image.evaluate(el => (el as HTMLImageElement).decode());
     assert.deepEqual(requests, ['https://help.test/assets/0.gif']);
     assert.equal(await image.getAttribute('alt'), '変更前 → 編集中 → 変更後');
-    await button('図解を停止').press('Space');
+    assert.equal(await dialog.getByText('この単元の要点', {exact:true}).count(), 1);
+    assert.equal(await dialog.locator('figure button').count(), 4);
+    assert.equal(await dialog.locator('figure a[download]').count(), 0);
+    await page.emulateMedia({reducedMotion: 'reduce'});
     const still = dialog.locator('canvas');
     await still.waitFor();
     assert.equal(await dialog.locator('img').count(), 0);
     await button('Git・GitHubの用語').press('Enter');
     await still.waitFor();
     assert.equal(await button('Git・GitHubの用語').getAttribute('aria-pressed'), 'true');
-    await button('図解を再生').press('Enter');
+    await page.emulateMedia({reducedMotion: 'no-preference'});
     await image.evaluate(el => (el as HTMLImageElement).decode());
     assert.ok((await image.getAttribute('src'))!.endsWith('1.gif'));
     await page.emulateMedia({reducedMotion: 'reduce'});
@@ -137,7 +140,7 @@ test('only the selected diagram loads in notes, with keyboard playback, stills a
     await button('解説').click();
     await still.waitFor();
     assert.equal(await dialog.locator('img').count(), 0);
-    await button('図解を再生').click();
+    await page.emulateMedia({reducedMotion: 'no-preference'});
     await image.waitFor();
     await button('閉じる').click();
     assert.equal(await dialog.count(), 0);

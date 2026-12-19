@@ -120,7 +120,7 @@ export function LessonHelp({lesson, ja, loading, retry}: Props) {
                 <div className="tw-help-body" tabIndex={0}>
                     {panel === 'notes' && <>
                         {!!lesson.diagrams?.length && <LessonDiagrams key={lesson.diagrams[0]!.src}
-                            diagrams={lesson.diagrams} view={tools.current.ownerDocument.defaultView!} ja={ja}/>}
+                            diagrams={lesson.diagrams} points={notes.points} view={tools.current.ownerDocument.defaultView!} ja={ja}/>}
                         {paragraphs(ja ? '要点' : 'Key points', notes.points)}
                         {notes.actions.length > 0 && <><h3>{ja ? '操作の流れ' : 'Steps'}</h3>
                             <ol>{notes.actions.map(text => <li key={text}>{text}</li>)}</ol></>}
