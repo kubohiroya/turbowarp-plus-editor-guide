@@ -37,6 +37,55 @@ test('moving a dedicated lesson actor preserves its canvas and saved visibility'
     assert.equal(await page.locator('[data-tw-guide-sprite]').count(), 0);
     assert.equal(await page.evaluate(() => (window as any).fixture.actor.visible), false);
 });
+test('stage help can retry without completing a live guide action and is removed with its unit', async t => {
+    const bundle = await build({entryPoints: ['test/browser-fixture.ts'], bundle: true, write: false,
+        platform: 'browser', target: 'es2017', define: {'process.env.NODE_ENV': '"production"'}});
+    const browser = await chromium.launch({headless: true});
+    t.after(() => browser.close());
+    const page = await browser.newPage({reducedMotion: 'reduce'});
+    page.setDefaultTimeout(6000);
+    await page.setContent(html + '<div id="help" style="position:fixed;top:20px;right:20px"></div>');
+    await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    let requests = 0;
+    await page.route('https://kubohiroya.github.io/turbowarp-plus-guides-git/talk-lessons/snapshot.json', route => {
+        const headers = {'Access-Control-Allow-Origin': '*'};
+        if (++requests === 1) return route.fulfill({status: 503, headers});
+        const actor = {name: 'Actor', icon: 'a.png', sprite: 'a.sprite3'};
+        return route.fulfill({headers, json: {version: 1, id: 'git-snapshot', title: 'Git', summary: '保存とコミット',
+            sprite: 'lesson.sprite3', actors: {pura: actor, moko: actor},
+            sections: ['motivation', 'feature', 'practice', 'more'].map(id => ({id, title: id, steps: [{
+                id, actor: 'pura', text: id, placement: {pura: {target: 'code.workspace'}, moko: {target: 'code.workspace'}}
+            }]}))}});
+    });
+    await page.evaluate(async () => {
+        const w = window as any;
+        const f = w.fixture;
+        await f.attachment.ready;
+        w.lifetime = new AbortController();
+        f.emit('TW_PLUS_TUTORIAL_HELP', {unit: 'git-snapshot', locale: 'ja', title: 'Git', summary: '教材の概要',
+            container: document.querySelector('#help'), signal: w.lifetime.signal});
+        w.outcome = '';
+        f.extension.showAndWait({TARGET: 'code.workspace', MESSAGE: 'コードを変えてね', ACTION: 'event:workspace.changed'})
+            .then((status: string) => {w.outcome = status;});
+    });
+    await page.getByText('コードを変えてね', {exact: true}).waitFor();
+    await page.getByRole('button', {name: '解説', exact: true}).click();
+    const dialog = page.locator('dialog.tw-help-panel');
+    await dialog.getByText('教材の概要').waitFor();
+    await dialog.getByRole('button', {name: '再試行'}).click();
+    await dialog.getByText('保存とコミット').waitFor();
+    assert.equal(requests, 2);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => (window as any).outcome), '');
+    await page.getByRole('button', {name: '解説', exact: true}).click();
+    await dialog.getByText('保存とコミット').waitFor();
+    await page.evaluate(() => (window as any).lifetime.abort());
+    assert.equal(await page.locator('.tw-help-tools, dialog.tw-help-panel').count(), 0);
+    assert.equal(await page.evaluate(() => (window as any).outcome), '');
+    await page.evaluate(() => (window as any).fixture.changeWorkspace());
+    await page.waitForFunction(() => (window as any).outcome === 'completed');
+});
+
 test('real Joyride with shared React 16 waits for operations and cleans up all lifecycle paths', async t => {
     assert.notEqual(process.env.E2E_HEADED, '1'); assert.notEqual(process.env.E2E_NATIVE, '1');
     assert.notEqual(process.env.TW_PLUS_NATIVE_INPUT, '1');
