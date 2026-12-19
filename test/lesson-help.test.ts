@@ -30,10 +30,13 @@ test('links preserve anchors, collapse duplicates and exclude unsafe programmati
 test('the tutorial identifier selects a known course and can never supply a host or path', () => {
     for (const [unit, course, file] of [['chapter_01', 'intro', 'chapter_01'], ['keyword-search', 'intro', 'keyword-search'],
         ['git-snapshot', 'git', 'snapshot'], ['state-design-model', 'state-design', 'model'],
+        ['vibe-intro', 'vibe-coding', 'intro'], ['vibe-review-diff', 'vibe-coding', 'review-diff'],
+        ['vibe-showcase', 'vibe-coding', 'showcase'],
         ['extension-authoring-first', 'extension-authoring', 'first']] as const) {
         assert.equal(tutorialManifest(unit), `https://kubohiroya.github.io/turbowarp-plus-guides-${course}/talk-lessons/${file}.json`);
     }
-    for (const id of ['ordinary', 'https://example.org/lesson', 'git-../../edit', 'git-x?test', 'git-%2f', 'git-']) {
+    for (const id of ['ordinary', 'https://example.org/lesson', 'git-../../edit', 'git-x?test', 'git-%2f', 'git-',
+        'vibe-', 'vibe-../intro', 'vibe-%2f', 'vibe-intro?x', 'vibe-coding']) {
         assert.equal(tutorialManifest(id), undefined);
     }
 });

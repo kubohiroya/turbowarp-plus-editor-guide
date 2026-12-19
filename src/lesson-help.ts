@@ -51,13 +51,15 @@ export function lessonNotes(lesson: HelpContent) {
 }
 
 // Resolve only official unit identifiers. An SB3 file cannot supply a fetch URL.
-const courses = ['functions', 'git', 'extension-authoring', 'pair-programming', 'debugging', 'state-design',
+const prefixes = ['functions', 'git', 'vibe', 'extension-authoring', 'pair-programming', 'debugging', 'state-design',
     'events', 'playtesting', 'remix', 'distribution', 'kamishibai-authoring'];
 export function tutorialManifest(unit: string): string | undefined {
     const intro = /^(chapter_\d{2}|keyword-search)$/.test(unit);
-    const course = intro ? 'intro' : courses.find(name => unit.startsWith(name + '-'));
-    if (!course) return;
-    const file = intro ? unit : unit.slice(course.length + 1);
+    const prefix = intro ? 'intro' : prefixes.find(name => unit.startsWith(name + '-'));
+    // Vibe Coding uses vibe- for units and vibe-coding for the combined project.
+    if (!prefix || unit === 'vibe-coding') return;
+    const course = prefix === 'vibe' ? 'vibe-coding' : prefix;
+    const file = intro ? unit : unit.slice(prefix.length + 1);
     if (!/^[a-z0-9][a-z0-9_-]*$/.test(file)) return;
     return `https://kubohiroya.github.io/turbowarp-plus-guides-${course}/talk-lessons/${file}.json`;
 }
