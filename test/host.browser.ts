@@ -47,12 +47,16 @@ test('stage help can retry without completing a live guide action and is removed
     await page.setContent(html + '<div id="help" style="position:fixed;top:20px;right:20px"></div>');
     await page.addScriptTag({content: bundle.outputFiles[0]!.text});
     let requests = 0;
+    await page.route('**/assets/git-record.gif', route => route.fulfill({contentType: 'image/gif',
+        body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64')}));
     await page.route('https://kubohiroya.github.io/turbowarp-plus-guides-git/talk-lessons/snapshot.json', route => {
         const headers = {'Access-Control-Allow-Origin': '*'};
         if (++requests === 1) return route.fulfill({status: 503, headers});
         const actor = {name: 'Actor', icon: 'a.png', sprite: 'a.sprite3'};
         return route.fulfill({headers, json: {version: 1, id: 'git-snapshot', title: 'Git', summary: '保存とコミット',
             sprite: 'lesson.sprite3', actors: {pura: actor, moko: actor},
+            diagrams: [{category: 'Gitの機能', title: '履歴に残す', description: '変更の理由も記録します。',
+                src: 'assets/git-record.gif', captions: ['版A', '編集', '版B']}],
             sections: ['motivation', 'feature', 'practice', 'more'].map(id => ({id, title: id, steps: [{
                 id, actor: 'pura', text: id, placement: {pura: {target: 'code.workspace'}, moko: {target: 'code.workspace'}}
             }]}))}});
@@ -75,6 +79,9 @@ test('stage help can retry without completing a live guide action and is removed
     await dialog.getByRole('button', {name: '再試行'}).click();
     await dialog.getByText('保存とコミット').waitFor();
     assert.equal(requests, 2);
+    await dialog.locator('canvas').waitFor();
+    await dialog.getByRole('button', {name: '図解を再生'}).press('Space');
+    await dialog.getByRole('img', {name: '版A → 編集 → 版B'}).waitFor();
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => (window as any).outcome), '');
     await page.getByRole('button', {name: '解説', exact: true}).click();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {diagramStyles, LessonDiagrams} from './lesson-diagrams.js';
 import {lessonNotes, lessonReferences, type HelpContent} from './lesson-help.js';
 
 const styles = `
@@ -100,7 +101,7 @@ export function LessonHelp({lesson, ja, loading, retry}: Props) {
         <><h3>{label}</h3>{lines.map(text => <p key={text}>{text}</p>)}</>;
     const title = panel === 'notes' ? explain : references;
     return <span ref={tools} className="tw-help-tools" data-kamishibai-keymap-ignore="">
-        <style>{styles}</style>
+        <style>{styles}{lesson.diagrams?.length ? diagramStyles : ''}</style>
         <button type="button" aria-haspopup="dialog" onClick={open('notes')}>{icon(true)}{explain}</button>
         <button type="button" onClick={open('references')} aria-haspopup={links.length === 1 ? undefined : 'dialog'}
             disabled={!links.length && !retry && !loading}
@@ -118,6 +119,8 @@ export function LessonHelp({lesson, ja, loading, retry}: Props) {
                 </div>
                 <div className="tw-help-body" tabIndex={0}>
                     {panel === 'notes' && <>
+                        {!!lesson.diagrams?.length && <LessonDiagrams key={lesson.diagrams[0]!.src}
+                            diagrams={lesson.diagrams} view={tools.current.ownerDocument.defaultView!} ja={ja}/>}
                         {paragraphs(ja ? '要点' : 'Key points', notes.points)}
                         {notes.actions.length > 0 && <><h3>{ja ? '操作の流れ' : 'Steps'}</h3>
                             <ol>{notes.actions.map(text => <li key={text}>{text}</li>)}</ol></>}

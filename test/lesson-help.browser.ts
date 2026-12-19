@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, {type TestContext} from 'node:test';
 import {build} from 'esbuild';
 import {chromium} from '@playwright/test';
 
-test('lesson help keeps the current line and scroll, isolates keys and opens safe links in new tabs', async t => {
+async function openLesson(t: TestContext) {
     const bundle = await build({stdin: {loader: 'tsx', resolveDir: process.cwd(), contents: `
         import React from 'react';
         import ReactDOM from 'react-dom';
@@ -20,6 +20,9 @@ test('lesson help keeps the current line and scroll, isolates keys and opens saf
                 .map((url, i) => ({url, label:'資料'+i}));
             const lesson = {id:'test', title:'練習の進め方', summary:'この単元の要点', sprite:{load},
                 actors:{pura:actor('プラ'),moko:actor('モコ')},
+                diagrams: mode === 'git' ? ['Gitの機能','Git・GitHubの用語','Plus Editorの機能','FAQ']
+                    .map((category,i) => ({category, title:'図'+i, description:'説明'+i,
+                        src:'https://help.test/assets/'+i+'.gif', captions:['変更前','編集中','変更後']})) : undefined,
                 sections:['動機','機能','使い方','補足'].map((title,i)=>({id:String(i),title,
                 steps:Array.from({length:5},(_,j)=>({id:i+'-'+j,actor:'pura',text:title+'の例'+j+'。'.repeat(15),
                     placement:{pura:{target:'code.workspace'},moko:{target:'sprite.list'}},links:i===2?links:[]}))}))};
@@ -44,12 +47,18 @@ test('lesson help keeps the current line and scroll, isolates keys and opens saf
     const dialog = page.getByRole('dialog');
     const line = page.locator('[data-line-id][aria-current=true]');
     const log = page.locator('.tw-lesson-log');
+    return {page, button, dialog, line, log};
+}
+
+test('lesson help keeps the current line and scroll, isolates keys and opens safe links in new tabs', async t => {
+    const {page, button, dialog, line, log} = await openLesson(t);
     for (let i=0; i<9; i++) await button('次 →').click();
     const current = await line.getAttribute('data-line-id');
     await log.evaluate(el => {el.scrollTop = 30; el.dispatchEvent(new Event('scroll'));});
     const before = await log.evaluate(el => el.scrollTop);
     await button('解説').press('Enter');
     await dialog.waitFor();
+    assert.equal(await dialog.locator('figure').count(), 0);
     assert.match(await dialog.innerText(), /この単元の要点[\s\S]*操作の流れ[\s\S]*確認すること/);
     assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
     await page.keyboard.press('ArrowRight');
@@ -79,4 +88,57 @@ test('lesson help keeps the current line and scroll, isolates keys and opens saf
     await page.evaluate(() => (window as any).mount('none'));
     assert.ok(await button('参考').isDisabled());
     assert.ok(await page.locator('.tw-lesson-footer').evaluate(el => el.scrollWidth <= el.clientWidth));
+});
+
+test('only the selected diagram loads in notes, with keyboard playback, stills and a caption fallback', async t => {
+    const {page, button, dialog, line, log} = await openLesson(t);
+    const requests: string[] = [];
+    await page.route('https://help.test/assets/*.gif', route => {
+        const url = route.request().url();
+        requests.push(url);
+        if (url.endsWith('3.gif')) return route.fulfill({status: 404});
+        return route.fulfill({contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64')});
+    });
+    await page.evaluate(() => (window as any).mount('git'));
+    for (let i = 0; i < 9; i++) await button('次 →').click();
+    const current = await line.getAttribute('data-line-id');
+    await log.evaluate(el => {el.scrollTop = 30; el.dispatchEvent(new Event('scroll'));});
+    const before = await log.evaluate(el => el.scrollTop);
+    await button('参考').click();
+    await dialog.locator('a').first().waitFor();
+    await page.keyboard.press('Escape');
+    assert.deepEqual(requests, []);
+    await button('解説').press('Enter');
+    const image = dialog.getByRole('img');
+    await image.evaluate(el => (el as HTMLImageElement).decode());
+    assert.deepEqual(requests, ['https://help.test/assets/0.gif']);
+    assert.equal(await image.getAttribute('alt'), '変更前 → 編集中 → 変更後');
+    await button('図解を停止').press('Space');
+    const still = dialog.locator('canvas');
+    await still.waitFor();
+    assert.equal(await dialog.locator('img').count(), 0);
+    await button('Git・GitHubの用語').press('Enter');
+    await still.waitFor();
+    assert.equal(await button('Git・GitHubの用語').getAttribute('aria-pressed'), 'true');
+    await button('図解を再生').press('Enter');
+    await image.evaluate(el => (el as HTMLImageElement).decode());
+    assert.ok((await image.getAttribute('src'))!.endsWith('1.gif'));
+    await page.emulateMedia({reducedMotion: 'reduce'});
+    await still.waitFor();
+    await button('FAQ').click();
+    await dialog.getByRole('status').waitFor();
+    assert.match(await dialog.innerText(), /図解を読み込めませんでした[\s\S]*変更後[\s\S]*説明3[\s\S]*要点/);
+    await button('Plus Editorの機能').press('Space');
+    await still.waitFor();
+    assert.ok(await dialog.locator('.tw-help-body').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.keyboard.press('Escape');
+    assert.equal(await line.getAttribute('data-line-id'), current);
+    assert.equal(await log.evaluate(el => el.scrollTop), before);
+    await button('解説').click();
+    await still.waitFor();
+    assert.equal(await dialog.locator('img').count(), 0);
+    await button('図解を再生').click();
+    await image.waitFor();
+    await button('閉じる').click();
+    assert.equal(await dialog.count(), 0);
 });

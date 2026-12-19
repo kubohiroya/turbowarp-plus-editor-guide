@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import type {GuideLesson, LessonActor, LessonSection} from './lesson.js';
+import type {GuideLesson, LessonActor, LessonDiagram, LessonSection} from './lesson.js';
 import {isolateLessonBroadcasts} from './lesson-sprite.ts';
 
 export interface LessonManifest {
@@ -7,6 +7,7 @@ export interface LessonManifest {
     id: string;
     title: string;
     summary: string;
+    diagrams?: LessonDiagram[];
     sprite: string;
     isolateBroadcasts?: boolean;
     actors: Record<string, {name: string; icon: string; sprite: string}>;
@@ -17,6 +18,24 @@ function assetURL(value: string, base: URL) {
     if (url.username || url.password || url.origin !== base.origin ||
         !['https:', 'http:'].includes(url.protocol)) throw new Error('Invalid lesson asset URL');
     return url.href;
+}
+// An optional illustration must never make the conversation unavailable.
+function readDiagrams(items: unknown, base: URL): LessonDiagram[] {
+    const result: LessonDiagram[] = [];
+    if (!Array.isArray(items)) return result;
+    const text = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
+    for (const item of items) {
+        if (!item || ![item.category, item.title, item.description, item.src].every(text) ||
+            !Array.isArray(item.captions) || !item.captions.length || !item.captions.every(text)) continue;
+        try {
+            const src = assetURL(item.src, base);
+            if (!/\.gif$/i.test(new URL(src).pathname)) continue;
+            result.push({category: item.category, title: item.title, description: item.description, src, captions: item.captions});
+        } catch {
+            // Skip invalid or cross-origin assets, keeping other diagrams usable.
+        }
+    }
+    return result;
 }
 function referenceURL(value: string, base: URL) {
     const url = new URL(value, base);
@@ -71,6 +90,8 @@ export async function loadLessonManifest(source: string, pageURL: string, reques
                     .map((link: {label: string; url: string}) => ({label: link.label, url: referenceURL(link.url, url)}))} : {})};
         })};
     });
+    const diagrams = readDiagrams(manifest.diagrams, url);
     return {id: manifest.id, title: manifest.title, summary: manifest.summary, actors,
+        ...(diagrams.length ? {diagrams} : {}),
         sprite: {load: load(manifest.sprite, manifest.isolateBroadcasts)}, sections};
 }
