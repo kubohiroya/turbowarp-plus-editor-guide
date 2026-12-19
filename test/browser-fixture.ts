@@ -2,7 +2,7 @@
 import {attachEditorGuide, installGuideExtension} from '../src/host.js';
 import type {GuideVm} from '../src/host.js';
 import type {SpriteTargetPort} from '../src/sprites.js';
-const listeners = new Map<string, Set<() => void>>();
+const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
 const loaded = new Map<string, unknown>();
 let registrations = 0;
 let blockListener: ((event: {type: string}) => void) | undefined;
@@ -46,7 +46,7 @@ Object.assign(window, {fixture: {
     get listenerCount() {return [...listeners.values()].reduce((n, s) => n + s.size, 0);},
     actor,
     get nativeVisible() {return nativeVisible;},
-    emit(event: string) {for (const callback of [...(listeners.get(event) || [])]) callback();},
+    emit(event: string, ...args: unknown[]) {for (const callback of [...(listeners.get(event) || [])]) callback(...args);},
     changeWorkspace() {blockListener?.({type: 'change'});},
     reattach() {attachment.dispose(); attachment = attach();}
 }});

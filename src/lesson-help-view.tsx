@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MPL-2.0
+import React, {useLayoutEffect, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
+import {lessonNotes, lessonReferences, type HelpContent} from './lesson-help.js';
+
+const styles = `
+.tw-help-tools{display:inline-flex;align-items:center;gap:6px;flex:none;pointer-events:auto}
+.tw-help-tools button{display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
+.tw-help-tools button:disabled{opacity:.55;cursor:default}
+.tw-help-tools button:focus-visible,.tw-help-panel :focus-visible{outline:3px solid #8964ef;outline-offset:2px}
+.tw-help-panel{--ink:#202e49;--muted:#475a77;--tint:#f0edff;--accent:#5b3bb4;--line:#d9dfed;--paper:white;
+ box-sizing:border-box;width:min(500px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 32px);padding:0;
+ margin:auto;background:var(--paper);color:var(--ink);border:none;border-radius:16px;box-shadow:0 16px 56px #14213f45;
+ font:14px/1.7 system-ui,sans-serif;text-align:start;overflow-wrap:anywhere;pointer-events:auto;overscroll-behavior:contain}
+.tw-help-panel::backdrop{background:#12243c80}
+.tw-help-panel[open]{display:flex;flex-direction:column}
+.tw-help-heading{padding:16px 20px;display:flex;gap:12px;align-items:start;border-bottom:1px solid var(--line)}
+.tw-help-heading span{font-size:13px;color:var(--accent);font-weight:700}
+.tw-help-heading h2{font:700 18px/1.4 system-ui,sans-serif;margin:3px 0 0;color:inherit}
+.tw-help-heading button,.tw-help-body button{margin-inline-start:auto;padding:7px 12px;border-radius:8px;cursor:pointer;
+ font:600 13px/1.5 system-ui,sans-serif;white-space:nowrap;background:var(--tint);color:var(--accent);border:0}
+.tw-help-body{padding:16px 20px 21px;overflow:auto;overscroll-behavior:contain;user-select:text;min-height:0}
+.tw-help-body h3{margin:16px 0 5px;font:bold 14px/1.5 system-ui,sans-serif;color:var(--accent)}
+.tw-help-body h3:first-child,.tw-help-body p:first-child{margin-top:0}
+.tw-help-body p,.tw-help-body ol{margin:4px 0 8px;white-space:pre-line}
+.tw-help-body ol{padding-inline-start:1.55em}
+.tw-help-body li+li{margin-top:6px}
+.tw-help-body li::marker{color:var(--accent);font-weight:bold}
+.tw-help-body a{display:flex;gap:10px;align-items:center;justify-content:space-between;color:var(--accent);
+ border:1px solid var(--line);border-radius:10px;padding:10px 12px;text-decoration:none;font-weight:600}
+.tw-help-body a+a{margin-top:8px}
+.tw-help-body a:hover,.tw-help-heading button:hover{background:var(--tint)}
+.tw-help-body small{display:block;font:12px/1.5 system-ui,sans-serif;color:var(--muted)}
+.tw-help-body svg,.tw-help-tools svg{flex:none}
+@media(prefers-color-scheme:dark){.tw-help-panel{--ink:#f1f3fc;--muted:#bdcbe6;--paper:#21293b;--tint:#423362;--accent:#ccb7ff;--line:#48546b}}
+`;
+const icon = (book: boolean) => <svg width="15" height="15" aria-hidden="true" viewBox="0 0 24 24"
+    fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d={book ? 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14' : 'M14 4h6v6m0-6-10 10M9 5H4v15h15v-5'}/>
+</svg>;
+
+function destination(href: string) {
+    const {host, hash} = new URL(href);
+    return host + hash;
+}
+
+type Panel = 'notes' | 'references';
+interface Props {
+    lesson: HelpContent;
+    ja: boolean;
+    loading?: boolean;
+    retry?: () => void;
+}
+
+export function LessonHelp({lesson, ja, loading, retry}: Props) {
+    const [panel, setPanel] = useState<Panel | null>(null);
+    const tools = useRef<HTMLSpanElement>(null);
+    const dialog = useRef<HTMLDialogElement>(null);
+    const trigger = useRef<HTMLButtonElement>();
+    const links = React.useMemo(() => lessonReferences(lesson.sections.flatMap(s => s.steps), document.baseURI), [lesson]);
+    const notes = React.useMemo(() => lessonNotes(lesson), [lesson]);
+    const explain = ja ? '解説' : 'Explanation';
+    const references = ja ? '参考' : 'References';
+    const newTab = ja ? '新しいタブで開きます' : 'Opens in a new tab';
+    const unavailable = ja ? 'この単元には参考資料がありません' : 'No references for this unit';
+    const open = (which: Panel) => (event: React.MouseEvent<HTMLButtonElement>) => {
+        event.stopPropagation();
+        trigger.current = event.currentTarget;
+        if (which === 'references' && links.length === 1) {
+            event.currentTarget.ownerDocument.defaultView?.open(links[0]!.url, '_blank', 'noopener,noreferrer');
+        } else setPanel(which);
+    };
+    useLayoutEffect(() => {
+        const popup = dialog.current;
+        if (!popup) return;
+        // The story checks for an explicit dialog role before handling Escape.
+        // Keep other editor shortcuts out of the dialog, including in a detached stage.
+        const view = popup.ownerDocument.defaultView!;
+        const handleKey = (event: KeyboardEvent) => {
+            // Removing the retry button during a request can temporarily move focus to the body.
+            if (!popup.open || (event.target !== popup.ownerDocument.body && !popup.contains(event.target as Node))) return;
+            event.stopImmediatePropagation();
+            if (event.type === 'keydown' && event.key === 'Escape' && !event.isComposing) {
+                event.preventDefault();
+                setPanel(null);
+            }
+        };
+        popup.showModal();
+        view.addEventListener('keydown', handleKey, true);
+        view.addEventListener('keyup', handleKey, true);
+        return () => {
+            view.removeEventListener('keydown', handleKey, true);
+            view.removeEventListener('keyup', handleKey, true);
+            popup.close();
+            if (trigger.current?.isConnected) trigger.current.focus({preventScroll: true});
+        };
+    }, [panel]);
+    const close = () => setPanel(null);
+    const paragraphs = (label: string, lines: string[]) => lines.length > 0 &&
+        <><h3>{label}</h3>{lines.map(text => <p key={text}>{text}</p>)}</>;
+    const title = panel === 'notes' ? explain : references;
+    return <span ref={tools} className="tw-help-tools" data-kamishibai-keymap-ignore="">
+        <style>{styles}</style>
+        <button type="button" aria-haspopup="dialog" onClick={open('notes')}>{icon(true)}{explain}</button>
+        <button type="button" onClick={open('references')} aria-haspopup={links.length === 1 ? undefined : 'dialog'}
+            disabled={!links.length && !retry && !loading}
+            title={links.length === 1 ? newTab : !links.length && !retry && !loading ? unavailable : undefined}>
+            {icon(false)}{references}
+        </button>
+        {panel && tools.current && createPortal(
+            <dialog ref={dialog} role="dialog" className="tw-help-panel" aria-label={title + ' · ' + lesson.title}
+                data-kamishibai-keymap-ignore="" onKeyDown={event => event.stopPropagation()}
+                onCancel={event => {event.preventDefault(); close();}}
+                onClick={event => {event.stopPropagation();}}>
+                <div className="tw-help-heading">
+                    <div><span>{title}</span><h2>{lesson.title}</h2></div>
+                    <button type="button" onClick={close}>{ja ? '閉じる' : 'Close'}</button>
+                </div>
+                <div className="tw-help-body" tabIndex={0}>
+                    {panel === 'notes' && <>
+                        {paragraphs(ja ? '要点' : 'Key points', notes.points)}
+                        {notes.actions.length > 0 && <><h3>{ja ? '操作の流れ' : 'Steps'}</h3>
+                            <ol>{notes.actions.map(text => <li key={text}>{text}</li>)}</ol></>}
+                        {paragraphs(ja ? '確認すること' : 'What to check', notes.cautions)}
+                    </>}
+                    {loading ? <p role="status">{ja ? '教材を読み込んでいます…' : 'Loading lesson…'}</p> :
+                        retry ? <><p role="alert">{ja ? '教材の資料を読み込めませんでした。' : 'Could not load lesson materials.'}</p>
+                            <button type="button" onClick={() => {
+                                dialog.current?.focus({preventScroll: true});
+                                retry();
+                            }}>{ja ? '再試行' : 'Retry'}</button></> :
+                            panel === 'references' && (links.length ? <>
+                                <p>{ja ? '読みたい資料を選ぶと、新しいタブで開きます。' : 'Select a resource to open it in a new tab.'}</p>
+                                {links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer">
+                                    <span>{link.label}<small>{destination(link.url)}</small></span>{icon(false)}</a>)}
+                            </> : <p>{unavailable}</p>)}
+                </div>
+            </dialog>, tools.current.ownerDocument.body)}
+    </span>;
+}

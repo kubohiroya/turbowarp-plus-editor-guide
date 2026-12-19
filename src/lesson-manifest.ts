@@ -66,7 +66,9 @@ export async function loadLessonManifest(source: string, pageURL: string, reques
             if (step.links !== undefined && (!Array.isArray(step.links) || step.links.some((link: {label: string; url: string}) => !link ||
                 typeof link.label !== 'string' || typeof link.url !== 'string'))) throw new Error('Invalid lesson references');
             return {...step, ...(step.stamp ? {stamp: {...step.stamp, src: assetURL(step.stamp.src, url)}} : {}),
-                ...(step.links ? {links: step.links.map((link: {label: string; url: string}) => ({label: link.label, url: referenceURL(link.url, url)}))} : {})};
+                ...(step.links ? {links: step.links
+                    .filter((link: {label: string; url: string}) => link.label.trim() && link.url.trim())
+                    .map((link: {label: string; url: string}) => ({label: link.label, url: referenceURL(link.url, url)}))} : {})};
         })};
     });
     return {id: manifest.id, title: manifest.title, summary: manifest.summary, actors,

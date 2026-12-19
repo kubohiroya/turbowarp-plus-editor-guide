@@ -8,8 +8,10 @@ import {GuideSprites, type SpriteRuntimePort} from './sprites.js';
 import {NextLessonButton} from './next.js';
 import {LessonController, type GuideLesson, type LessonVm} from './lesson.js';
 import {LessonView} from './lesson-view.js';
+import {registerTutorialHelp} from './tutorial-help.js';
 import {loadLessonManifest} from './lesson-manifest.js';
 export interface EventPort {on?(event: string, listener: (...args: unknown[]) => void): unknown;
+    emit?(event: string): unknown;
     isActiveThread?(thread: unknown): boolean;
     off?(event: string, listener: (...args: unknown[]) => void): unknown;
     removeListener?(event: string, listener: (...args: unknown[]) => void): unknown}
@@ -66,6 +68,42 @@ export function openGuideLesson(vm: GuideVm, lesson: GuideLesson, options?: Less
 }
 export {LessonController, LessonView, loadLessonManifest};
 export type {GuideLesson, LessonVm};
+// Joyride normally shields everything outside the highlighted target. Keep only
+// the lesson buttons reachable. A docked stage may move while a step is waiting.
+function keepHelpAccessible(doc: Document) {
+    const view = doc.defaultView!;
+    const tools = doc.getElementsByClassName('tw-help-tools');
+    const overlays = doc.getElementsByClassName('react-joyride__overlay');
+    let frame: number;
+    let previous = '';
+    let previousOverlay: HTMLElement | undefined;
+    const update = () => {
+        const overlay = (tools.length || previous) && overlays[0] as HTMLElement | undefined;
+        if (overlay) {
+            const bounds = overlay.getBoundingClientRect();
+            let holes = '';
+            for (const tool of Array.from(tools)) {
+                const rect = tool.getBoundingClientRect();
+                if (!rect.width || !rect.height) continue;
+                const x = rect.left - bounds.left, y = rect.top - bounds.top;
+                const right = x + rect.width, bottom = y + rect.height;
+                holes += `,${x}px ${y}px,${right}px ${y}px,${right}px ${bottom}px,${x}px ${bottom}px,${x}px ${y}px,0 0`;
+            }
+            if (previousOverlay !== overlay || previous !== holes) {
+                overlay.style.clipPath = holes ? `polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0${holes})` : '';
+                previousOverlay = overlay;
+                previous = holes;
+            }
+        }
+        frame = view.requestAnimationFrame(update);
+    };
+    update();
+    return () => {
+        view.cancelAnimationFrame(frame);
+        if (previousOverlay) previousOverlay.style.clipPath = '';
+    };
+}
+
 export function GuideView({guide, locale = 'en'}: {guide: Guide; locale?: string}) {
     const [snapshot, setSnapshot] = useState(guide.snapshot);
     useLayoutEffect(() => guide.subscribe(() => setSnapshot(guide.snapshot())), [guide]);
@@ -82,6 +120,9 @@ export function GuideView({guide, locale = 'en'}: {guide: Guide; locale?: string
             if (element.style.outlineOffset === '-3px') element.style.outlineOffset = previousOffset;
         };
     }, [snapshot?.generation]);
+    useLayoutEffect(() => {
+        if (snapshot?.presentation) return keepHelpAccessible(guide.document);
+    }, [guide, snapshot?.presentation]);
     if (!snapshot || !snapshot.presentation) return null;
     const ja = locale.startsWith('ja');
     const bounds = snapshot.element.getBoundingClientRect();
@@ -205,6 +246,7 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
     }
     const runtime = vm.runtime;
     if (runtime?.on && (runtime.off || runtime.removeListener)) {
+        disposals.push(registerTutorialHelp(runtime));
         runtime.on('AFTER_EXECUTE', sprites.afterExecute);
         disposals.push(() => (runtime.off || runtime.removeListener)!.call(runtime, 'AFTER_EXECUTE', sprites.afterExecute));
     }

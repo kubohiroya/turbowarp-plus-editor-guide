@@ -24,6 +24,13 @@ test('opening a manifest fetches no sprite until the learner opts into the guide
     assert.equal(requests.at(-1), 'https://example.org/lessons/practice.sprite3');
 });
 
+test('a blank reference cannot turn into a link to the manifest itself', async () => {
+    const data = manifest();
+    data.sections[0]!.steps[0]!.links = [{label: 'Steps', url: ' '}, {label: '', url: '/help'}];
+    const lesson = await loadLessonManifest('/sample.json', 'https://example.org/', async () => new Response(JSON.stringify(data)));
+    assert.deepEqual(lesson.sections[0]!.steps[0]!.links, []);
+});
+
 test('manifest loading rejects credentials, insecure remote URLs and executable references', async () => {
     const request: typeof fetch = async () => new Response(JSON.stringify(manifest()));
     for (const source of ['javascript:alert(1)', 'https://user:pass@example.org/a.json', 'http://remote.org/a.json']) {
