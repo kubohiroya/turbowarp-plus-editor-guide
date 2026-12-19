@@ -80,7 +80,8 @@ test('stage help can retry without completing a live guide action and is removed
     await dialog.getByText('保存とコミット').waitFor();
     assert.equal(requests, 2);
     await dialog.locator('canvas').waitFor();
-    await dialog.getByRole('button', {name: '図解を再生'}).press('Space');
+    assert.equal(await dialog.locator('figure button').count(), 0);
+    await page.emulateMedia({reducedMotion: 'no-preference'});
     await dialog.getByRole('img', {name: '版A → 編集 → 版B'}).waitFor();
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => (window as any).outcome), '');
