@@ -34,6 +34,10 @@ Joyride 3.2.0と共有React 16.14を使用します。GUIの内部モジュー�
 
 教材は `version: 1`、`id`、`title`、`summary`、練習用 `.sprite3` の `sprite`、`pura` と `moko` の `actors`、四つの `sections` を持ちます。各発話には一意の `id`、`actor`、`text`、二人の `placement` を指定し、任意で `stamp` と `links` を付けます。素材の取得は遅延し、会話を読むだけではスプライトを追加しません。入門リポジトリの `story/talk-lessons/keyword-search.json` が詳細な実例です。
 
+単元に図解を付けるには、教材JSONの任意の配列 `diagrams` に、分類名 `category`、見出し `title`、説明 `description`、教材と同じオリジンのGIFへのパス `src`、場面順の字幕の配列 `captions` を指定します。SB3と会話画面の「解説」はこの配列を共用します。「参考」を開いたときに図解は読み込みません。
+
+端末で動きを減らす設定を選んだ場合や図解を停止した場合は、最初の場面と全字幕を表示します。「再生」で最初から見られます。読み込めない画像は字幕と説明で補い、不正な項目は飛ばします。図解を付けない教材の表示は変わりません。
+
 プラを左、モコを右に並べ、二人を一組として配置します。話者やセリフの長さが変わっても立ち位置は変えません。教材の `placement.pura.target` と `placement.moko.target` には同じ操作場所を指定し、案内先が変わるときだけ二人を一緒に移します。以前の教材の左右・上下の交互指定は採用せず、別々の対象が指定された発話では直前の共有対象を保ちます。移動時の飛行アニメーションは使いません。画面端の補正も一組で行い、間隔と足元を揃えます。
 
 オンにすると、公開VM APIの `addSprite` で練習用スプライトと案内役を追加し、`setEditingTarget` で練習用スプライトを選びます。固定VMの `editingTarget`、または対応ホストの `getEditingTarget` で選択を確認した後、実rendererのピクセルをGuideの表示へ出します。既存ターゲットの削除・作品全体の読み直し・緑の旗の自動実行は行いません。
@@ -53,6 +57,8 @@ Joyride 3.2.0と共有React 16.14を使用します。GUIの内部モジュー�
 ## 検証と切り戻し
 
 `npm run typecheck`、`npm test`、`npm run build`、`npm run test:browser`を変更境界に実行します。ブラウザーはヘッドレスだけを使います。
+
+[図解付きの解説](https://github.com/kubohiroya/turbowarp-plus-guides-intro/issues/5#issuecomment-7857753151) は、Gitの各単元で4分類を切り替え、閉じたときに会話位置と操作待ちを保つことを確認します。図解だけを切り戻すには、教材側で `diagrams` 追加前の単元JSONに戻します。Guide単体を直前版に戻した場合も解説本文は読めます。
 
 切り戻しはEditorのGuide結線と依存を戻します。作品と教材データは削除しません。
 

@@ -15,10 +15,18 @@ export interface LessonStep {
     placement: Record<string, {target: string; side?: SpritePlaceOptions['side']; offsetX?: number; offsetY?: number}>;
 }
 export interface LessonSection {id: string; title: string; steps: readonly LessonStep[]}
+export interface LessonDiagram {
+    category: string;
+    title: string;
+    description: string;
+    src: string;
+    captions: readonly string[];
+}
 export interface GuideLesson {
     id: string;
     title: string;
     summary: string;
+    diagrams?: readonly LessonDiagram[];
     actors: Readonly<Record<string, LessonActor>>;
     sprite: LessonSprite;
     sections: readonly LessonSection[];

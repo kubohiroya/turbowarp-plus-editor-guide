@@ -24,6 +24,26 @@ test('opening a manifest fetches no sprite until the learner opts into the guide
     assert.equal(requests.at(-1), 'https://example.org/lessons/practice.sprite3');
 });
 
+test('optional diagrams use lesson-relative GIFs without eagerly fetching them or breaking legacy lessons', async () => {
+    const item = {category: 'Gitの機能', title: '履歴', description: '作品の状態を記録します。',
+        src: 'assets/record.gif', captions: ['版A', '変更', '版B']};
+    const calls: string[] = [];
+    const load = (diagrams?: unknown) => loadLessonManifest('/lessons/a.json', 'https://course.test/', async source => {
+        calls.push(String(source));
+        return new Response(JSON.stringify({...manifest(), diagrams}));
+    });
+    const unsafe = ['https://other.test/p.gif', 'https://user@course.test/p.gif', 'data:image/gif;base64,AA==',
+        'javascript:alert(1)', 'bad.svg?file=.gif', 'https://['].map(src => ({...item, src}));
+    const result = await load([null, ...unsafe, {...item, captions: [{}]}, {...item, title: ' '}, item]);
+    assert.deepEqual(calls, ['https://course.test/lessons/a.json']);
+    assert.deepEqual(result.diagrams, [{...item, src: 'https://course.test/lessons/assets/record.gif'}]);
+    for (const value of [undefined, {}, [null], unsafe]) {
+        const lesson = await load(value);
+        assert.equal(lesson.diagrams, undefined);
+        assert.equal(lesson.sections.length, 4);
+    }
+});
+
 test('a blank reference cannot turn into a link to the manifest itself', async () => {
     const data = manifest();
     data.sections[0]!.steps[0]!.links = [{label: 'Steps', url: ' '}, {label: '', url: '/help'}];
