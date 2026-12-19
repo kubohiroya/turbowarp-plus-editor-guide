@@ -10,6 +10,20 @@ const manifest = () => ({version: 1, id: 'sample', title: 'Sample', summary: 'Pr
         links: [{label: 'Steps', url: '../features/search/#project-search'}],
         placement: {pura: {target: 'project.search'}, moko: {target: 'code.workspace'}}}]}))});
 
+test('speech cues are logical controls or practice blocks, never arbitrary selectors', async () => {
+    const open = (point: unknown) => {
+        const data = manifest();
+        Object.assign(data.sections[0]!.steps[0]!, {point});
+        return loadLessonManifest('/sample.json', 'https://example.org/', async () => new Response(JSON.stringify(data)));
+    };
+    for (const point of ['project.search', {block: 'call'}, {block: 'call', input: 'count'}]) {
+        assert.deepEqual((await open(point)).sections[0]!.steps[0]!.point, point);
+    }
+    for (const point of ['#search', 'body > input', null, {input: 'count'}, {block: 'a', selector: 'body'}]) {
+        await assert.rejects(open(point), /Invalid lesson point/);
+    }
+});
+
 test('opening a manifest fetches no sprite until the learner opts into the guide', async () => {
     const requests: string[] = [];
     const request: typeof fetch = async input => {

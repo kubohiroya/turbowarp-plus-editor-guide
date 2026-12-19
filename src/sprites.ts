@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import type {Guide, GuideResult} from './core.js';
+import {createPointer, pointBounds, type PointBinding, type PointWorkspace} from './point.ts';
 
 export type SpriteSide = 'left' | 'right' | 'top' | 'bottom' | 'center';
 export interface SpriteTargetPort {
@@ -24,16 +25,46 @@ export interface SpriteRuntimePort {
 export interface SpriteLease {id: number; spriteId: string}
 export interface SpritePlaceOptions {side?: SpriteSide; offsetX?: number; offsetY?: number; message?: string;
     signal?: AbortSignal; onLost?(reason: string): void; showWhenHidden?: boolean;
-    pair?: {id: string; index: 0 | 1}}
+    pair?: {id: string; index: 0 | 1; cue?: PointBinding; onSpeechVisible?(visible: boolean): void}}
+interface PointEditor {workspace(): PointWorkspace | undefined; editing(): string | undefined}
 interface Binding {
     lease: SpriteLease; target: SpriteTargetPort; element: HTMLElement; anchorId: string;
     canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; bubble: HTMLDivElement;
+    shadow?: HTMLCanvasElement;
     side: SpriteSide; offsetX: number; offsetY: number; originX: number; originY: number;
     signature: string; width: number; height: number; suppressed: boolean; started: number;
     showWhenHidden: boolean;
     pair?: SpritePlaceOptions['pair'];
+    pointer?: ReturnType<typeof createPointer>;
+    speechVisible?: boolean;
     settle?: (result: GuideResult) => void;
     onLost?: (reason: string) => void; removeAbort?: () => void;
+}
+
+/** Cache each costume's alpha silhouette in a presentation-only sprite. */
+function paintShadow(binding: Binding) {
+    const {canvas} = binding;
+    if (!binding.shadow) {
+        const shadow = binding.shadow = canvas.ownerDocument.createElement('canvas');
+        shadow.dataset.twGuideShadow = binding.target.id;
+        shadow.setAttribute('aria-hidden', 'true');
+        shadow.style.cssText = 'position:fixed;display:none;pointer-events:none;transform:translate(3px,5px);filter:blur(3px);';
+        canvas.parentElement!.prepend(shadow);
+    }
+    const shadow = binding.shadow;
+    shadow.width = canvas.width; shadow.height = canvas.height;
+    shadow.style.width = binding.width + 'px'; shadow.style.height = binding.height + 'px';
+    const context = shadow.getContext('2d');
+    if (!context) return;
+    context.drawImage(canvas, 0, 0);
+    context.globalCompositeOperation = 'source-in';
+    context.fillStyle = 'rgba(18, 26, 54, .56)';
+    context.fillRect(0, 0, shadow.width, shadow.height);
+}
+
+function showActor(binding: Binding, visible: boolean) {
+    binding.canvas.style.display = visible ? 'block' : 'none';
+    if (binding.shadow) binding.shadow.style.display = binding.canvas.style.display;
 }
 
 /** Clamp the whole row so companions keep their order, gap and shared baseline at viewport edges. */
@@ -86,12 +117,19 @@ export class GuideSprites {
     private readonly guide: Guide;
     private readonly runtime: SpriteRuntimePort;
     private readonly document: Document;
-    constructor(guide: Guide, runtime: SpriteRuntimePort) {
+    private readonly editor?: PointEditor;
+    constructor(guide: Guide, runtime: SpriteRuntimePort, editor?: PointEditor) {
+        this.editor = editor;
         this.guide = guide; this.runtime = runtime; this.document = guide.document;
     }
     lastResult() {return this.result;}
     private record(status: GuideResult['status'], targetId: string, reason: string): GuideResult {
         return this.result = {status, targetId, reason};
+    }
+    private anchor(id: string, pair?: SpritePlaceOptions['pair']) {
+        // A tab can unmount Blockly. Keep a pointed pair in the document until its line
+        // ends and resolve its actual control or block anew in pointBounds.
+        return pair?.cue ? {element: this.document.documentElement} : this.guide.resolveTarget(id);
     }
     async place(spriteId: string, anchorId: string, options: SpritePlaceOptions = {}):
         Promise<{lease: SpriteLease; result: GuideResult} | {result: GuideResult}> {
@@ -101,7 +139,7 @@ export class GuideSprites {
         if (!renderer?.extractDrawableScreenSpace || !renderer.getBounds || !renderer.updateDrawableVisible) {
             return {result: this.record('unavailable', anchorId, 'sprite-renderer-unavailable')};
         }
-        const anchor = this.guide.resolveTarget(anchorId);
+        const anchor = this.anchor(anchorId, options.pair);
         if (!('element' in anchor)) return {result: this.record('unavailable', anchorId, anchor.reason)};
         const matches = this.runtime.targets?.filter(target => target.id === spriteId && !target.isStage) || [];
         if (matches.length !== 1) return {result: this.record('unavailable', anchorId, 'sprite-unavailable')};
@@ -157,7 +195,7 @@ export class GuideSprites {
     move(lease: SpriteLease, anchorId: string, options: SpritePlaceOptions = {}): GuideResult {
         const binding = this.bindings.get(lease.id);
         if (!binding || binding.lease !== lease) return this.record('unavailable', anchorId, 'sprite-unavailable');
-        const anchor = this.guide.resolveTarget(anchorId);
+        const anchor = this.anchor(anchorId, options.pair ?? binding.pair);
         if (!('element' in anchor)) return this.record('unavailable', anchorId, anchor.reason);
         const side = options.side ?? binding.side;
         if (!['left', 'right', 'top', 'bottom', 'center'].includes(side) ||
@@ -171,7 +209,10 @@ export class GuideSprites {
         binding.originX = binding.target.x ?? 0; binding.originY = binding.target.y ?? 0;
         binding.bubble.textContent = options.message ?? '';
         if (options.showWhenHidden !== undefined) binding.showWhenHidden = options.showWhenHidden === true;
-        if (options.pair !== undefined) binding.pair = options.pair;
+        if (options.pair !== undefined) {
+            binding.pair = options.pair;
+            binding.speechVisible = undefined;
+        }
         const transition = binding.pair || this.document.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? '' : 'left 300ms ease, top 300ms ease';
         binding.canvas.style.transition = transition; binding.bubble.style.transition = transition;
         this.update(binding);
@@ -183,10 +224,21 @@ export class GuideSprites {
         return JSON.stringify([target.currentCostume, costume?.asset?.assetId, costume?.md5ext,
             target.size, target.direction, target.rotationStyle, target.effects]);
     }
+    // The chat copy must stay legible if the external bubble cannot fit.
+    private reportSpeech(binding: Binding, visible: boolean) {
+        if (binding.speechVisible === visible) return;
+        binding.speechVisible = visible;
+        binding.pair?.onSpeechVisible?.(visible);
+    }
+    private hideMember(binding: Binding) {
+        binding.pointer?.remove(); binding.pointer = undefined;
+        showActor(binding, false); binding.bubble.style.display = 'none';
+        this.reportSpeech(binding, false);
+    }
     private update(binding: Binding) {
         const {target, canvas} = binding;
         if (!this.runtime.targets?.includes(target)) {this.release(binding.lease, 'sprite-removed'); return;}
-        const anchor = this.guide.resolveTarget(binding.anchorId);
+        const anchor = this.anchor(binding.anchorId, binding.pair);
         if (!('element' in anchor) || anchor.element !== binding.element) {
             this.release(binding.lease, 'anchor-unavailable'); return;
         }
@@ -194,7 +246,7 @@ export class GuideSprites {
         if (!renderer) {this.release(binding.lease, 'sprite-renderer-unavailable'); return;}
         const signature = this.signature(target);
         try {
-            if (!binding.suppressed || signature !== binding.signature) {
+            if (!binding.suppressed || signature !== binding.signature || (binding.pair && !binding.shadow)) {
                 // Extraction uses its own framebuffer. Never mutate the VM's visible property.
                 renderer.updateDrawableVisible(target.drawableID, true);
                 const bounds = renderer.getBounds(target.drawableID);
@@ -210,6 +262,7 @@ export class GuideSprites {
                 binding.width = width; binding.height = height;
                 binding.signature = signature; binding.suppressed = true;
                 canvas.style.width = width + 'px'; canvas.style.height = height + 'px';
+                if (binding.pair) paintShadow(binding);
                 this.runtime.requestRedraw?.();
                 binding.settle?.(this.record('completed', binding.anchorId, 'sprite-presented'));
                 binding.settle = undefined;
@@ -228,11 +281,42 @@ export class GuideSprites {
                 .sort((a, b) => a.pair!.index - b.pair!.index);
             if (pair.length !== 2 || pair[0]!.pair!.index !== 0 || pair[1]!.pair!.index !== 1 ||
                 pair.some(other => !other.suppressed || other.anchorId !== binding.anchorId)) {
-                canvas.style.display = 'none'; binding.bubble.style.display = 'none'; return;
+                this.hideMember(binding);
+                return;
             }
-            const row = spritePairPositions(binding.element.getBoundingClientRect(),
-                [pair[0]!, pair[1]!], {width: view.innerWidth, height: view.innerHeight});
-            for (let index = 0; index < pair.length; index++) this.render(pair[index]!, row.positions[index]!, row.bounds);
+            const first = pair[0]!, second = pair[1]!;
+            const cue = first.pair!.cue;
+            let rect: DOMRect | undefined;
+            if (cue) {
+                try {rect = pointBounds(this.guide, cue, this.editor?.workspace(), this.editor?.editing());}
+                catch { /* A tab change may be tearing down the workspace during this frame. */ }
+                if (!rect) {
+                    this.hideMember(first);
+                    this.hideMember(second);
+                    return;
+                }
+            }
+            const below = rect && view.innerHeight - rect.bottom >= rect.top;
+            const height = Math.max(first.height, second.height);
+            const space = rect ? (below ? view.innerHeight - rect.bottom : rect.top) : 0;
+            let anchor: DOMRect;
+            if (rect) {
+                first.pointer ??= createPointer(this.root!);
+                first.pointer.draw(rect, !!below);
+                // Speech grows away from the target, independently of the speaker.
+                const y = below ? rect.bottom + 58 : rect.top - height - 58;
+                anchor = new view.DOMRect(rect.left, y - 12, rect.width, 0);
+            } else {
+                anchor = first.element.getBoundingClientRect();
+                first.pointer?.remove(); first.pointer = undefined;
+            }
+            const row = spritePairPositions(anchor, [first, second], {width: view.innerWidth, height: view.innerHeight});
+            for (const [i, member] of pair.entries()) {
+                if (rect && space < height + 70) {
+                    showActor(member, false); member.bubble.style.display = 'none';
+                } else this.render(member, row.positions[i]!, row.bounds, below);
+                this.reportSpeech(member, member.bubble.style.display === 'block');
+            }
             return;
         }
         const position = spritePosition(binding.element.getBoundingClientRect(), binding.width, binding.height, binding.side,
@@ -241,18 +325,29 @@ export class GuideSprites {
         this.render(binding, position, {left: position.x, right: position.x + binding.width,
             top: position.y, bottom: position.y + binding.height});
     }
-    private render(binding: Binding, position: {x: number; y: number}, speechAnchor: {left: number; right: number; top: number; bottom: number}) {
+    private render(binding: Binding, position: {x: number; y: number}, speechAnchor: {left: number; right: number; top: number; bottom: number},
+        below?: boolean) {
         const {target, canvas} = binding;
         const view = this.document.defaultView!;
-        canvas.style.left = position.x + 'px'; canvas.style.top = position.y + 'px';
-        canvas.style.opacity = String(Math.max(0, Math.min(1, 1 - (target.effects?.ghost || 0) / 100)));
+        // CSS serializes fractional positions with reduced precision. Use the same
+        // source coordinates on both layers, including at non-integer zoom scales.
+        const left = position.x + 'px', top = position.y + 'px';
+        const opacity = String(Math.max(0, Math.min(1, 1 - (target.effects?.ghost || 0) / 100)));
+        canvas.style.left = left; canvas.style.top = top; canvas.style.opacity = opacity;
+        if (binding.shadow) {
+            const {style} = binding.shadow;
+            style.left = left; style.top = top; style.opacity = opacity;
+        }
         const visible = target.visible || binding.showWhenHidden;
-        canvas.style.display = visible ? 'block' : 'none';
+        showActor(binding, visible);
         const bubble = binding.bubble;
         bubble.style.display = visible && bubble.textContent ? 'block' : 'none';
         if (bubble.style.display !== 'none') {
+            const available = below === undefined ? view.innerHeight : (below ? view.innerHeight - speechAnchor.bottom : speechAnchor.top) - 20;
+            if (available < 54) {bubble.style.display = 'none'; return;}
+            bubble.style.maxHeight = Math.min(available, view.innerHeight * 0.4) + 'px';
             const box = bubble.getBoundingClientRect();
-            const speech = spritePosition(speechAnchor, box.width, box.height, 'top',
+            const speech = spritePosition(speechAnchor, box.width, box.height, below ? 'bottom' : 'top',
             {width: view.innerWidth, height: view.innerHeight});
             bubble.style.left = speech.x + 'px'; bubble.style.top = speech.y + 'px';
         }
@@ -273,7 +368,9 @@ export class GuideSprites {
         const binding = this.bindings.get(lease.id);
         if (!binding || binding.lease !== lease) return;
         this.bindings.delete(lease.id);
-        binding.canvas.remove(); binding.bubble.remove(); binding.removeAbort?.();
+        this.reportSpeech(binding, false);
+        binding.pointer?.remove();
+        binding.shadow?.remove(); binding.canvas.remove(); binding.bubble.remove(); binding.removeAbort?.();
         if (binding.suppressed && this.runtime.targets?.includes(binding.target)) {
             this.runtime.renderer?.updateDrawableVisible(binding.target.drawableID, binding.target.visible);
             this.runtime.requestRedraw?.();

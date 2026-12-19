@@ -5,6 +5,7 @@ import {lessonReferences} from './lesson-help.js';
 import {LessonController, type LessonSnapshot} from './lesson.js';
 
 const styles = `
+.tw-lesson-message[data-popout] :is(.tw-lesson-avatar,.tw-lesson-name>span:first-child,.tw-lesson-bubble>p:first-child){opacity:.72}
 .tw-lesson{box-sizing:border-box;display:flex;flex-direction:column;width:100%;height:100%;min-width:280px;min-height:300px;color:#263044;background:#fff;font:14px/1.6 sans-serif;border:1px solid #d8dce7;border-radius:12px;overflow:hidden}
 .tw-lesson *{box-sizing:border-box}.tw-lesson p,.tw-lesson h2,.tw-lesson h3,.tw-lesson figure{margin:0}.tw-lesson button,.tw-lesson input{font:inherit}.tw-lesson button{cursor:pointer}.tw-lesson button:disabled{cursor:default;opacity:.4}
 .tw-lesson-bubble a{color:#584087;text-decoration:underline}.tw-lesson :focus-visible{outline:2px solid #7051b5;outline-offset:2px}
@@ -130,7 +131,9 @@ export class LessonView extends React.Component<Props, ViewState> {
                 <div className="tw-lesson-log" ref={this.log} onScroll={this.onScroll} role="region" tabIndex={0} aria-label={ja ? '会話の記録。スクロールして読み返せます。' : 'Conversation history. Scroll to read earlier messages.'}>
                     <ol className="tw-lesson-history">{history.map(({step, section}, index) => <React.Fragment key={step.id}>
                         {(index === 0 || history[index - 1]!.section !== section) && <li className="tw-lesson-divider"><h3>{names[section]}</h3></li>}
-                        <li className="tw-lesson-message" data-line-id={step.id} data-side={step.actor === firstActor ? 'left' : 'right'} aria-current={step.id === current.id ? 'true' : undefined}>
+                        <li className="tw-lesson-message" data-line-id={step.id} data-side={step.actor === firstActor ? 'left' : 'right'}
+                            data-popout={step.id === current.id && this.state.speechOutside ? 'true' : undefined}
+                            aria-current={step.id === current.id ? 'true' : undefined}>
                             <img className="tw-lesson-avatar" src={lesson.actors[step.actor]!.icon} alt=""/>
                             <div className="tw-lesson-copy"><div className="tw-lesson-name"><span>{lesson.actors[step.actor]!.name}</span>{step.id === current.id && <span className="tw-lesson-current">{ja ? 'いま' : 'Current'}</span>}</div>
                                 <div className="tw-lesson-bubble"><p>{step.text}</p>{lessonReferences([step], this.log.current?.ownerDocument.baseURI || document.baseURI).map(link => <p key={link.url}><a href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a></p>)}</div>{step.stamp && <figure className="tw-lesson-stamp"><img src={step.stamp.src} alt={step.stamp.alt}/></figure>}

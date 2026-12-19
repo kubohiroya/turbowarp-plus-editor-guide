@@ -33,7 +33,8 @@ test('real lesson companions stay side by side and do not move when the speaker 
             const rect = element.getBoundingClientRect(); return {id: element.getAttribute('data-tw-guide-sprite'),
                 x: rect.x, y: rect.y, right: rect.right, bottom: rect.bottom};
         }));
-        let previous = await positions(), anchor = data.sections[0].steps[0].placement.pura.target;
+        const location = (step: any) => JSON.stringify([step.placement.pura.target, step.point]);
+        let previous = await positions(), anchor = location(data.sections[0].steps[0]);
         let stationary = 0, relocated = 0;
         const ids = previous.map(position => position.id);
         for (const [index, step] of data.sections.flatMap((section: any) => section.steps).entries()) {
@@ -44,13 +45,13 @@ test('real lesson companions stay side by side and do not move when the speaker 
             assert.ok(Math.abs(current[1]!.x - current[0]!.right - 12) < 1, data.id + ' spacing');
             assert.ok(Math.abs(current[0]!.bottom - current[1]!.bottom) < 1, data.id + ' baseline');
             assert.equal(await toggle.isChecked(), true);
-            if (step.placement.pura.target === anchor) {assert.deepEqual(current, previous, step.id + ' speech must not move actors'); stationary++;}
+            if (location(step) === anchor) {assert.deepEqual(current, previous, step.id + ' speech must not move actors'); stationary++;}
             else {
                 assert.ok(Math.abs((current[0]!.x - previous[0]!.x) - (current[1]!.x - previous[1]!.x)) < 1);
                 assert.ok(Math.abs((current[0]!.y - previous[0]!.y) - (current[1]!.y - previous[1]!.y)) < 1);
                 relocated++;
             }
-            anchor = step.placement.pura.target; previous = current;
+            anchor = location(step); previous = current;
             if (data.id === 'functions-role' && index === 2) await page.screenshot({path: '.host/lesson-pair-functions.png'});
         }
         const beforeOff = previous;

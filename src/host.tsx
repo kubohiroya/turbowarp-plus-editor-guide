@@ -9,6 +9,8 @@ import {NextLessonButton} from './next.js';
 import {LessonController, type GuideLesson, type LessonVm} from './lesson.js';
 import {LessonView} from './lesson-view.js';
 import {registerTutorialHelp} from './tutorial-help.js';
+import {registerTutorialPoint} from './tutorial-point.js';
+import type {PointWorkspace} from './point.js';
 import {loadLessonManifest} from './lesson-manifest.js';
 export interface EventPort {on?(event: string, listener: (...args: unknown[]) => void): unknown;
     emit?(event: string): unknown;
@@ -29,7 +31,7 @@ export interface GuideVm extends EventPort {
         refreshBlocks?(id: string): Promise<unknown>;
     };
 }
-interface WorkspacePort {getInjectionDiv?(): HTMLElement; addChangeListener?(listener: (event: {type?: string; isUiEvent?: boolean}) => void): void;
+interface WorkspacePort extends PointWorkspace {addChangeListener?(listener: (event: {type?: string; isUiEvent?: boolean}) => void): void;
     removeChangeListener?(listener: (event: {type?: string; isUiEvent?: boolean}) => void): void}
 export interface EditorGuideOptions {
     vm: GuideVm;
@@ -174,13 +176,17 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
     const bridge = bridgeFor(vm)!;
     if (bridge.guide) throw new Error('Guide is already attached to this VM');
     const guide = new Guide(document);
-    const sprites = new GuideSprites(guide, vm.runtime || {});
+    let workspace: WorkspacePort | undefined;
+    let currentWorkspace = () => workspace;
+    const sprites = new GuideSprites(guide, vm.runtime || {}, {
+        workspace: () => currentWorkspace(),
+        editing: () => (vm.getEditingTarget?.() || vm.editingTarget)?.id
+    });
     const next = new NextLessonButton(document);
     bridge.guide = guide; bridge.sprites = sprites; bridge.next = next; bridge.locale = locale;
     const container = document.createElement('div');
     container.dataset.twEditorGuide = 'true';
     document.body.appendChild(container);
-    let workspace: WorkspacePort | undefined;
     let disposed = false;
     let activeLesson: LessonHandle | null = null;
     const disposals: Array<() => void> = [];
@@ -223,7 +229,7 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
         return handle;
     };
     try {
-        for (const target of targets || editorTargets(document, () => workspace)) disposals.push(guide.register(target));
+        for (const target of targets || editorTargets(document, () => currentWorkspace())) disposals.push(guide.register(target));
         ReactDOM.render(<GuideView guide={guide} locale={locale} />, container);
     } catch (error) {
         bridge.openLesson = undefined;
@@ -246,7 +252,7 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
     }
     const runtime = vm.runtime;
     if (runtime?.on && (runtime.off || runtime.removeListener)) {
-        disposals.push(registerTutorialHelp(runtime));
+        disposals.push(registerTutorialPoint(runtime, sprites), registerTutorialHelp(runtime));
         runtime.on('AFTER_EXECUTE', sprites.afterExecute);
         disposals.push(() => (runtime.off || runtime.removeListener)!.call(runtime, 'AFTER_EXECUTE', sprites.afterExecute));
     }
@@ -267,7 +273,8 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
             if (getBlockly) {
                 const blocks = await getBlockly();
                 if (!disposed) {
-                    workspace = blocks.getMainWorkspace?.();
+                    currentWorkspace = () => blocks.getMainWorkspace?.();
+                    workspace = currentWorkspace();
                     const current = workspace;
                     const changed = (event: {type?: string; isUiEvent?: boolean}) => {
                         if (!event.isUiEvent && ['change', 'create', 'delete', 'move'].includes(event.type || '')) {
