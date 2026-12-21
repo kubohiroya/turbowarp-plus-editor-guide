@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MPL-2.0
+import type {GuideTarget} from './core.js';
+
+interface WorkspaceDiv {getInjectionDiv?(): HTMLElement}
+
+/**
+ * Own GUI target matching here; callers only provide public DOM and Blockly ports.
+ * Prefer stable attributes (data-section, data-drawer-view) over labels. Where a label
+ * is the only handle, match both Japanese and English.
+ */
+export function editorTargets(document: Document, getWorkspace: () => WorkspaceDiv | undefined): GuideTarget[] {
+    const all = (selector: string) => [...document.querySelectorAll(selector)];
+    // A split editor panel repeats its toolbar. Point to the panel the learner is using.
+    const inPanel = (selector: string) => () => {
+        const found = all(selector);
+        return found.length <= 1 ? found : found.filter(element => element.closest('.dv-active-group'));
+    };
+    const menu = (...names: string[]) => () => all('[class*="menu-bar_file-group"] [class*="menu-bar_collapsible-label"]')
+        .filter(element => names.includes(element.textContent?.trim() || ''))
+        .map(element => element.parentElement!).filter(Boolean);
+    const labelled = (...labels: string[]) => labels.map(label => `[aria-label="${label}"]`).join(', ');
+    return [
+        {id: 'editor.fileMenu', label: 'ファイルメニュー / File menu', resolve: menu('ファイル', 'File')},
+        {id: 'editor.editMenu', label: '編集メニュー / Edit menu', resolve: menu('編集', 'Edit')},
+        {id: 'editor.codeMenu', label: 'コードメニュー / Code menu', resolve: menu('コード', 'Code')},
+        {id: 'editor.logo', label: 'TurboWarp Plus メニュー / TurboWarp Plus menu',
+            resolve: () => all('details.tw-info-menu__leading > summary')},
+        {id: 'editor.projectTitle', label: '作品のタイトル / Project title',
+            resolve: () => all('input.tw-info-menu__project-title-field')},
+        {id: 'editor.runView', label: '実行画面を開く / Open run view',
+            resolve: () => all('button[class*="editor_stageLauncherAction"]')},
+        {id: 'editor.pair', label: 'ペアプログラミング / Pair programming',
+            resolve: () => all('button.tw-pair-trigger')},
+        {id: 'editor.account', label: 'アカウント / Accounts',
+            resolve: () => all('button.tw-pair-account-trigger')},
+        {id: 'editor.greenFlag', label: '緑の旗 / Green flag',
+            resolve: () => all('[data-testid="green-flag"], img[class*="green-flag_green-flag"]')},
+        {id: 'sprite.list', label: 'スプライト一覧 / Sprites',
+            resolve: () => all('[class*="sprite-selector_items-wrapper"]')},
+        {id: 'sprite.search', label: 'スプライトを検索 / Search sprites',
+            resolve: () => all(`[class*="target-list-tools"] :is(${labelled('スプライトを検索', 'Search sprites')})`)},
+        {id: 'drawer.projectFolder', label: 'プロジェクトフォルダ / Project folder',
+            resolve: () => all('button[data-drawer-view="project"]')},
+        {id: 'drawer.gitHistory', label: 'Git 履歴 / Git history',
+            resolve: () => all('button[data-drawer-view="git-history"]')},
+        {id: 'drawer.agents', label: 'AI エージェント / AI agents',
+            resolve: () => all('button[data-drawer-view="agents"]')},
+        {id: 'project.search', label: '作品全体からのキーワード検索 / Project-wide keyword search',
+            resolve: () => all('input[aria-label="作品全体を検索"], input[aria-label="Search project"]')},
+        {id: 'panel.layout', label: '編集パネルのレイアウト / Editor panel layout',
+            resolve: inPanel('button.tw-plus-sprite-layout-menu-trigger')},
+        ...([['code', '自由配置 / Free layout'], ['functions', 'ハット・関数一覧 / Hats and functions'],
+            ['calls', '呼び出し関係 / Calls'], ['costumes', 'コスチューム画像 / Costumes'], ['sounds', '音 / Sounds'],
+            ['variables', '変数 / Variables'], ['messages', 'メッセージ / Messages']] as const).map(([section, label]) =>
+            ({id: 'panel.' + section, label, resolve: inPanel(`button[data-section="${section}"]`)})),
+        {id: 'palette.categories', label: 'ブロックのカテゴリ / Block categories', resolve: inPanel('.scratchCategoryMenu')},
+        {id: 'palette.variables', label: '変数のカテゴリ / Variables category', resolve: inPanel('.scratchCategoryId-variables')},
+        {id: 'palette.menu', label: 'ブロックパレットの設定 / Block palette settings', resolve: inPanel('button.tw-palette-menu-button')},
+        {id: 'code.find', label: 'コードの検索 / Find in code',
+            resolve: () => all('input.sa-find-input')},
+        {id: 'code.workspace', label: 'コード / Code', events: ['workspace.changed'],
+            resolve: () => getWorkspace()?.getInjectionDiv?.() || null}
+    ];
+}

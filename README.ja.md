@@ -95,7 +95,7 @@ Joyride 3.2.0と共有React 16.14を使用します。GUIの内部モジュー�
 
 デバッガのログ・変数確認等を併用できます。VM全体の一時停止・ステップ実行はガイド役のVM動作にも及びます。全停止や作品読込はGuideを解除します。チェックアウト、pull後の再読込、別作品を開く等、実行対象を置き換える操作で同じ実行の継続は保証しません。既存のフォルダ連携は実行中の外部変更適用を保留します。独立したデバッグ停止やブランチ切替後のシーン再開は別の実行状態管理が必要です。
 
-標準対象は `editor.greenFlag`、`sprite.list`、`project.search`、`code.find`、`code.workspace`、`editor.fileMenu`、`editor.pair`、`editor.account`。最後の三つは、ファイルメニュー、ペア作業ボタン、アカウントボタンです。`code.find` はコードエリア上の「検索 (Ctrl+F)」、`project.search` は標準レイアウトのメニューバーにある作品全体からのキーワード検索です。対象が提供・表示されていない場合は `unavailable` です。実操作の完了と学習課題の達成は別です。緑の旗は作品を再開始するため、実行を維持する教材ではworkspace等を案内します。
+標準対象は `editor.greenFlag`、`sprite.list`、`project.search`、`code.find`、`code.workspace`、`editor.fileMenu`、`editor.pair`、`editor.account`。最後の三つは、ファイルメニュー、ペア作業ボタン、アカウントボタンです。ほかに、メニューバーの `editor.editMenu`・`editor.codeMenu`・`editor.logo`（TurboWarp Plus メニュー）・`editor.projectTitle`・`editor.runView`（実行画面を開く）、引き出しの `drawer.projectFolder`・`drawer.gitHistory`・`drawer.agents` と `sprite.search`、編集パネルの `panel.layout`・`panel.code`（自由配置）・`panel.functions`・`panel.calls`・`panel.costumes`・`panel.sounds`・`panel.variables`・`panel.messages`、ブロックパレットの `palette.categories`・`palette.variables`・`palette.menu` を指せます。編集パネルを分割しているときは、操作中のパネルの中を指します。`code.find` はコードエリア上の「検索 (Ctrl+F)」、`project.search` は標準レイアウトのメニューバーにある作品全体からのキーワード検索です。対象が提供・表示されていない場合は `unavailable` です。実操作の完了と学習課題の達成は別です。緑の旗は作品を再開始するため、実行を維持する教材ではworkspace等を案内します。
 
 `examples/guide-intro.ts` は、案内を待つreceiverと無関係に動き続ける時計を持つ最小SB3を生成します。紙芝居の既存 `broadcastMessageAndWait` からreceiverを呼び、Guide操作後に物語を再開します。この経路は対応版で `dsl4Runtime` と `dsl4BroadcastMessageAndWait` を明示的に有効にする必要があります。Custom Actionの30秒timeoutを延長して代用しません。会話形式の講座は前述の `openGuideLesson` を使います。
 

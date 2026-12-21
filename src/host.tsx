@@ -12,6 +12,8 @@ import {registerTutorialHelp} from './tutorial-help.js';
 import {registerTutorialPoint} from './tutorial-point.js';
 import type {PointWorkspace} from './point.js';
 import {loadLessonManifest} from './lesson-manifest.js';
+import {editorTargets} from './targets.js';
+export {editorTargets};
 export interface EventPort {on?(event: string, listener: (...args: unknown[]) => void): unknown;
     emit?(event: string): unknown;
     isActiveThread?(thread: unknown): boolean;
@@ -144,29 +146,6 @@ export function GuideView({guide, locale = 'en'}: {guide: Guide; locale?: string
         options={{skipBeacon: true, blockTargetInteraction: false, disableFocusTrap: true, buttons: ['close'],
             overlayClickAction: false, dismissKeyAction: 'close', scrollDuration: 0, targetWaitTimeout: 0, zIndex: 2147483000}}
         locale={{close: ja ? '案内を閉じる' : 'Close guide'}} />;
-}
-/** Own GUI target matching here; callers only provide public DOM and Blockly ports. */
-export function editorTargets(document: Document, getWorkspace: () => WorkspacePort | undefined): GuideTarget[] {
-    return [
-        {id: 'editor.fileMenu', label: 'ファイルメニュー / File menu',
-            resolve: () => [...document.querySelectorAll('[class*="menu-bar_file-group"] [class*="menu-bar_collapsible-label"]')]
-                .filter(element => ['ファイル', 'File'].includes(element.textContent?.trim() || ''))
-                .map(element => element.parentElement!).filter(Boolean)},
-        {id: 'editor.pair', label: 'ペアプログラミング / Pair programming',
-            resolve: () => [...document.querySelectorAll('button.tw-pair-trigger')]},
-        {id: 'editor.account', label: 'アカウント / Accounts',
-            resolve: () => [...document.querySelectorAll('button.tw-pair-account-trigger')]},
-        {id: 'editor.greenFlag', label: '緑の旗 / Green flag',
-            resolve: () => [...document.querySelectorAll('[data-testid="green-flag"], img[class*="green-flag_green-flag"]')]},
-        {id: 'sprite.list', label: 'スプライト一覧 / Sprites',
-            resolve: () => [...document.querySelectorAll('[class*="sprite-selector_items-wrapper"]')]},
-        {id: 'project.search', label: '作品全体からのキーワード検索 / Project-wide keyword search',
-            resolve: () => [...document.querySelectorAll('input[aria-label="作品全体を検索"], input[aria-label="Search project"]')]},
-        {id: 'code.find', label: 'コードの検索 / Find in code',
-            resolve: () => [...document.querySelectorAll('input.sa-find-input')]},
-        {id: 'code.workspace', label: 'コード / Code', events: ['workspace.changed'],
-            resolve: () => getWorkspace()?.getInjectionDiv?.() || null}
-    ];
 }
 export function attachEditorGuide({vm, document, locale = 'en', targets, getBlockly, onError, requestTutorialLayout}: EditorGuideOptions) {
     const manager = vm.extensionManager;
