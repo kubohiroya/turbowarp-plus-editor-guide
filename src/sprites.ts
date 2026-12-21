@@ -66,8 +66,8 @@ function paintShadow(binding: Binding) {
     context.fillRect(0, 0, shadow.width, shadow.height);
 }
 
-/** Pair speakers keep the chat log's colours: the first on white, the second on green. */
-const speechColours = [{background: 'white', border: '#6852b8'}, {background: '#92ef88', border: '#3f7a36'}] as const;
+/** Pair speakers keep the chat log's colours: the first on pale blue, the second on green. */
+const speechColours = [{background: '#e2efff', border: '#6852b8'}, {background: '#92ef88', border: '#3f7a36'}] as const;
 function paintSpeech(binding: Binding) {
     const colour = speechColours[binding.pair?.index ?? 0];
     for (const element of [binding.bubble, binding.tail]) {

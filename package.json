@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-guide",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Project-driven GUI guides for TurboWarp Plus Editor",
   "type": "module",
   "license": "MPL-2.0",
