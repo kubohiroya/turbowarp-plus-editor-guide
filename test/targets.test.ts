@@ -19,6 +19,12 @@ const editor = (l: Record<string, string>, split = false) => `
     <input class="input_input-form_x tw-info-menu__project-title-field">
     <input type="search" aria-label="${l.search}">
     <button class="editor_stageLauncherAction_x">${l.run}</button>
+    <div data-gui-stage></div><div data-tab-panel-id="lesson-source"></div>
+    <div class="editor_stageLauncherMenu_x"><button class="tw-icon-menu__trigger"></button></div>
+    <div class="stage-display-menu_stage-display-menu_x"><button class="tw-icon-menu__trigger"></button></div>
+    <div class="scratchCategoryId-events"></div><div class="scratchCategoryId-kubohiroyaeditorguide"></div>
+    <button data-guide-help="notes"></button><button data-guide-help="references"></button>
+    <label class="tw-lesson-toggle"></label>
     <button class="tw-pair-trigger"></button><button class="tw-pair-account-trigger"></button>
     ${split ? panel(false, l) : ''}${panel(true, l)}
     <div class="editor_drawer-view-bar_x">${['sprites', 'project', 'git-history', 'agents']
@@ -49,7 +55,7 @@ function resolveAll(t: TestContext, html: string) {
 for (const [locale, labels] of [['ja', ja], ['en', en]] as const) {
     test(`every editor target resolves to exactly one element (${locale})`, t => {
         const {resolved} = resolveAll(t, editor(labels));
-        assert.equal(Object.keys(resolved).length, 28);
+        assert.equal(Object.keys(resolved).length, 37);
         for (const [id, found] of Object.entries(resolved)) assert.equal(found.length, 1, id);
         assert.equal(resolved['editor.editMenu']![0]!.textContent, labels.edit);
         assert.equal(resolved['editor.codeMenu']![0]!.textContent, labels.code);

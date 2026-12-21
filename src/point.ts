@@ -28,9 +28,18 @@ export function pointBounds(guide: Guide, binding: PointBinding, workspace?: Poi
     if (!view || !isGuidePoint(point)) return;
     let target: Element | null | undefined;
     let clip: DOMRect | undefined;
-    if (typeof point === 'string') {
+    if (point === 'code.zoom') {
+        // Blockly draws these controls in SVG, outside the HTML menu registry.
+        const pane = workspace?.getInjectionDiv?.();
+        const controls = pane?.querySelectorAll('g.blocklyZoom');
+        if (!pane || controls?.length !== 1) return;
+        // The lesson first asks the learner to hover over the workspace to reveal zoom.
+        target = view.getComputedStyle(controls[0]!).visibility === 'visible' ? controls[0] : pane;
+        clip = pane.getBoundingClientRect();
+    } else if (typeof point === 'string') {
         const resolved = guide.resolveTarget(point);
         if ('element' in resolved) target = resolved.element;
+        else if (point === 'code.find' && resolved.reason === 'hidden-target') target = workspace?.getInjectionDiv?.();
     } else {
         if (!practiceId || practiceId !== editing) return;
         // Blockly recreates SVG nodes during edits, zooming and tab changes.
@@ -52,6 +61,40 @@ export function pointBounds(guide: Guide, binding: PointBinding, workspace?: Poi
     if (!rect.width || !rect.height || x < 0 || y < 0 || x >= view.innerWidth || y >= view.innerHeight ||
         (clip && (x < clip.left || x >= clip.right || y < clip.top || y >= clip.bottom))) return;
     return rect;
+}
+
+type PointerSide = 'left' | 'right' | 'inside';
+
+/** Leave the target visible, including when it fills the height of an editor pane. */
+export function pointLayout(view: Window & typeof globalThis, rect: DOMRect, width: number, height: number,
+    workspace: boolean, chat?: DOMRect) {
+    const vertical = Math.max(view.innerHeight - rect.bottom, rect.top);
+    let below = view.innerHeight - rect.bottom >= rect.top;
+    let side: PointerSide | undefined;
+    let x = rect.left + rect.width / 2;
+    let y = below ? rect.bottom + 58 : rect.top - height - 58;
+    // Allow for the bubble (up to 300px), the arrow and the dotted border.
+    const margin = Math.max(150, width / 2) + 14;
+    if (vertical < height + 130) {
+        if (workspace && rect.width >= 450) {
+            side = 'inside';
+            below = false;
+            y = rect.bottom - height - 58;
+        } else if (Math.max(rect.left, view.innerWidth - rect.right) >= width + 70) {
+            side = rect.left > view.innerWidth - rect.right ? 'left' : 'right';
+            const offset = Math.max(58 + width / 2, margin);
+            x = side === 'left' ? rect.left - offset : rect.right + offset;
+            y = rect.top + (rect.height - height) / 2;
+            below = y < (view.innerHeight - height) / 2;
+        }
+    }
+    // Keep the pair outside the conversation even for its own toolbar buttons.
+    if (chat?.width && chat.height) {
+        if (chat.left >= 2 * margin && x > chat.left - margin && x <= chat.right) x = chat.left - margin;
+        else if (view.innerWidth - chat.right >= 2 * margin && x < chat.right + margin && x >= chat.left) x = chat.right + margin;
+    }
+    const anchor = new view.DOMRect(x - width / 2, y - 12, width, 0);
+    return {anchor, side, below, fits: !!side || vertical >= height + 70};
 }
 
 /** The guide already owns the frame loop. CSS animates only the non-interactive markers. */
@@ -82,16 +125,19 @@ export function createPointer(parent: HTMLElement) {
     parent.append(frame);
     let previous = '';
     return {
-        draw(rect: DOMRect, below: boolean) {
-            const key = [rect.left, rect.top, rect.width, rect.height, below].join(',');
+        draw(rect: DOMRect, below: boolean, side?: PointerSide) {
+            const key = [rect.left, rect.top, rect.width, rect.height, below, side].join(',');
             if (key === previous) return;
             previous = key;
             frame.style.left = rect.left - 5 + 'px';
             frame.style.top = rect.top - 5 + 'px';
             frame.style.width = rect.width + 10 + 'px';
             frame.style.height = rect.height + 10 + 'px';
-            arrow.style.top = below ? 'calc(100% + 5px)' : '-47px';
-            arrow.style.transform = below ? 'none' : 'rotate(180deg)';
+            arrow.style.left = side === 'left' ? '-43px' : side === 'right' ? 'calc(100% + 9px)' : 'calc(50% - 17px)';
+            arrow.style.top = side === 'inside' ? 'calc(100% - 49px)' : side ? 'calc(50% - 21px)' :
+                below ? 'calc(100% + 5px)' : '-47px';
+            arrow.style.transform = side === 'left' ? 'rotate(90deg)' : side === 'right' ? 'rotate(-90deg)' :
+                below ? 'none' : 'rotate(180deg)';
         },
         remove() {frame.remove();}
     };

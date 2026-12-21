@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import type {Guide, GuideResult} from './core.js';
-import {createPointer, pointBounds, type PointBinding, type PointWorkspace} from './point.ts';
+import {createPointer, pointBounds, pointLayout, type PointBinding, type PointWorkspace} from './point.ts';
 
 export type SpriteSide = 'left' | 'right' | 'top' | 'bottom' | 'center';
 export interface SpriteTargetPort {
@@ -365,20 +365,16 @@ export class GuideSprites {
                     return;
                 }
             }
-            const below = rect && view.innerHeight - rect.bottom >= rect.top;
-            const height = Math.max(first.height, second.height);
-            const space = rect ? (below ? view.innerHeight - rect.bottom : rect.top) : 0;
-            let anchor: DOMRect;
-            if (rect) {
+            const layout = rect && pointLayout(view, rect, first.width + second.width + 12,
+                Math.max(first.height, second.height), typeof cue?.point === 'string' && cue.point.startsWith('code.'),
+                first.pair!.origin?.());
+            if (rect && layout) {
                 first.pointer ??= createPointer(this.root!);
-                first.pointer.draw(rect, !!below);
-                // Speech grows away from the target, independently of the speaker.
-                const y = below ? rect.bottom + 58 : rect.top - height - 58;
-                anchor = new view.DOMRect(rect.left, y - 12, rect.width, 0);
+                first.pointer.draw(rect, layout.below, layout.side);
             } else {
-                anchor = first.element.getBoundingClientRect();
                 first.pointer?.remove(); first.pointer = undefined;
             }
+            const anchor = layout?.anchor ?? first.element.getBoundingClientRect();
             const row = spritePairPositions(anchor, [first, second], {width: view.innerWidth, height: view.innerHeight});
             const motion = first.pair!.origin && flyPair(first, row, view);
             for (const [i, member] of pair.entries()) {
@@ -391,9 +387,9 @@ export class GuideSprites {
                 }
                 member.canvas.style.transform = transform;
                 if (member.shadow) member.shadow.style.transform = 'translate(3px,5px) ' + transform;
-                if (rect && space < height + 70) {
+                if (layout && !layout.fits) {
                     showActor(member, false); hideSpeech(member);
-                } else this.render(member, pos, row.bounds, below, !!motion);
+                } else this.render(member, pos, row.bounds, layout?.below, !!motion);
                 this.reportSpeech(member, member.bubble.style.display === 'block');
             }
             return;
