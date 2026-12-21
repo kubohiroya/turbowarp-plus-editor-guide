@@ -288,3 +288,31 @@ test('the next-lesson button navigates only on a real click and leaves with stop
     assert.equal(next.searchParams.get('twPlusLocalGit'), '1');
     assert.equal(next.searchParams.get('twPlusWorkspaceMinimap'), '1');
 });
+
+test('tutorial targets identify the editing pane and reject ambiguous or absent controls', async t => {
+    const bundle = await build({entryPoints: ['test/browser-fixture.ts'], bundle: true, write: false,
+        platform: 'browser', target: 'es2017', define: {'process.env.NODE_ENV': '"production"'}});
+    const browser = await chromium.launch({headless: true});
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.setContent(html + '<div class="dv-groupview"><button class="tw-plus-sprite-layout-menu-trigger">Stage</button></div>' +
+        '<div class="dv-groupview dv-active-group"><button class="tw-plus-sprite-layout-menu-trigger">Layout</button>' +
+        '<div class="tw-plus-sprite-toolbar-sections"><button data-section="functions">Functions</button></div></div>' +
+        '<div class="blocklyToolboxDiv"><div class="scratchCategoryMenu">' +
+        '<div class="scratchCategoryMenuRow">A</div><div class="scratchCategoryMenuRow">B</div></div></div>' +
+        '<button class="tw-palette-menu-button">▼</button><div data-gui-stage>Presentation</div>');
+    await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    const result = await page.evaluate(async () => {
+        const {attachment} = (window as any).fixture;
+        await attachment.ready;
+        const resolve = (id: string) => {
+            const match = attachment.guide.resolveTarget(id);
+            return match.element?.textContent ?? match.reason;
+        };
+        const names = ['panel.layout', 'panel.functions', 'palette.categories', 'palette.menu', 'editor.stage',
+            'drawer.projectFolder'].map(resolve);
+        document.body.insertAdjacentHTML('beforeend', '<div data-gui-stage>Another</div>');
+        return [...names, resolve('editor.stage')];
+    });
+    assert.deepEqual(result, ['Layout', 'Functions', 'AB', '▼', 'Presentation', 'missing-target', 'ambiguous-target']);
+});

@@ -10,6 +10,7 @@ interface TutorialPoint {
     practice: {name: string; prefix: string};
     point: unknown;
     text: string;
+    origin?(): DOMRect | undefined;
     onSpeechVisible?(visible: boolean): void;
 }
 
@@ -41,6 +42,7 @@ export function registerTutorialPoint(runtime: EventPort & SpriteRuntimePort, sp
             void sprites.place(cue.actors[index], anchor, {
                 signal: controller.signal, onLost: close, showWhenHidden: true,
                 pair: {id: 'tutorial:' + binding.practiceId, index, cue: binding,
+                    ...(typeof cue.origin === 'function' ? {origin: cue.origin} : {}),
                     ...(speaking && typeof cue.onSpeechVisible === 'function' ? {onSpeechVisible: cue.onSpeechVisible} : {})},
                 message: speaking ? cue.text : ''
             }).then(result => {if (!('lease' in result)) close();}, close);

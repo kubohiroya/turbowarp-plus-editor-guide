@@ -10,7 +10,7 @@ test('point tracks the selected Blockly input, keeps clicks usable and clears af
         import {Guide} from './src/core.ts';
         import {GuideSprites} from './src/sprites.ts';
         const guide = new Guide(document);
-        const pane = document.querySelector('main'), group = document.querySelector('g');
+        const pane = document.querySelector('main'), group = document.querySelector('g:not(.blocklyZoom)');
         const input = {getSvgRoot:()=>group};
         const workspace = {getInjectionDiv:()=>pane, getBlockById:id=>id==='a:call' ? {
             getInputTargetBlock:name=>name==='count'?input:null, getSvgRoot:()=>document.querySelector('svg')
@@ -39,6 +39,7 @@ test('point tracks the selected Blockly input, keeps clicks usable and clears af
     t.after(() => browser.close());
     const page = await browser.newPage({viewport:{width:375,height:680}, reducedMotion:'no-preference'});
     await page.setContent('<input aria-label="Search"><main><svg width="350" height="540">' +
+        '<g class="blocklyZoom"><rect x="230" y="430" width="110" height="36"/></g>' +
         '<g transform="translate(100,110)"><path class="blocklyPath" d="M0 0h30v22h-30Z"/>' +
         '<rect x="60" width="32" height="22"/></g></svg></main>');
     await page.addScriptTag({content:bundle.outputFiles[0]!.text});
@@ -54,6 +55,14 @@ test('point tracks the selected Blockly input, keeps clicks usable and clears af
                 Math.abs(rect.width - box.width + 10) < 1 && Math.abs(rect.height - box.height + 10) < 1;
         },selector);
     };
+    await aligned('input');
+    await speak('code.zoom');
+    await aligned('.blocklyZoom');
+    await page.locator('.blocklyZoom').evaluate(el => el.setAttribute('visibility', 'hidden'));
+    await aligned('main');
+    await page.locator('.blocklyZoom').evaluate(el => el.removeAttribute('visibility'));
+    await aligned('.blocklyZoom');
+    await speak('project.search');
     await aligned('input');
     assert.equal(await mark.evaluate(m=>m.getAnimations({subtree:true}).length),2);
     await page.locator('input').click();
@@ -77,7 +86,7 @@ test('point tracks the selected Blockly input, keeps clicks usable and clears af
     assert.equal(before[0]![1],before[1]![1]);
     await speak(cue,1);
     assert.deepEqual(await positions(),before);
-    await page.locator('g').first().evaluate(el=>el.setAttribute('transform','translate(210,380) scale(1.7)'));
+    await page.locator('g:not(.blocklyZoom)').first().evaluate(el=>el.setAttribute('transform','translate(210,380) scale(1.7)'));
     await aligned('path.blocklyPath');
     await page.emulateMedia({reducedMotion:'reduce'});
     assert.equal(await mark.evaluate(m=>m.getAnimations({subtree:true}).length),0);
@@ -87,6 +96,21 @@ test('point tracks the selected Blockly input, keeps clicks usable and clears af
     await aligned('path.blocklyPath');
     await speak({block:'call', input:'missing'});
     assert.equal(await mark.count(),0);
+    await speak('project.search');
+    await page.setViewportSize({width: 1150, height: 680});
+    for (const x of [0, 800]) {
+        await page.locator('main').evaluate((pane, left) => {
+            pane.style.cssText = 'position:fixed;top:0;height:100vh;width:350px;left:' + left + 'px';
+        }, x);
+        await speak('code.workspace');
+        await aligned('main');
+        const pair = await positions();
+        assert.equal(pair.length, 2);
+        assert.ok(pair.every(([left]) => x ? left + 60 < x : left > 350));
+        assert.equal(await speaking.count(), 1);
+        const bubble = await page.locator('[data-tw-guide-speech]:visible').boundingBox();
+        assert.ok(bubble && (x ? bubble.x + bubble.width < x - 5 : bubble.x > 355));
+    }
     await speak('project.search');
     await speak(null);
     assert.equal(await mark.count(),0);

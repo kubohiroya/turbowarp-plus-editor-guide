@@ -102,8 +102,8 @@ export function LessonHelp({lesson, ja, loading, retry}: Props) {
     const title = panel === 'notes' ? explain : references;
     return <span ref={tools} className="tw-help-tools" data-kamishibai-keymap-ignore="">
         <style>{styles}{lesson.diagrams?.length ? diagramStyles : ''}</style>
-        <button type="button" aria-haspopup="dialog" onClick={open('notes')}>{icon(true)}{explain}</button>
-        <button type="button" onClick={open('references')} aria-haspopup={links.length === 1 ? undefined : 'dialog'}
+        <button type="button" data-guide-help="notes" aria-haspopup="dialog" onClick={open('notes')}>{icon(true)}{explain}</button>
+        <button type="button" data-guide-help="references" onClick={open('references')} aria-haspopup={links.length === 1 ? undefined : 'dialog'}
             disabled={!links.length && !retry && !loading}
             title={links.length === 1 ? newTab : !links.length && !retry && !loading ? unavailable : undefined}>
             {icon(false)}{references}
