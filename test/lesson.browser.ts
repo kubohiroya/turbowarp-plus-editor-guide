@@ -155,7 +155,9 @@ test('a lesson URL launches the pair from chat, retargets in flight and respects
     const moving = await position();
     assert.ok(moving.x > end.x && moving.x < 480);
     await next();
-    assert.deepEqual(await position(), moving);
+    // Chromium rounds each new layout origin to fractional CSS pixels before applying the transform.
+    const retargeted = await position();
+    assert.ok(Math.hypot(retargeted.x - moving.x, retargeted.y - moving.y) < 0.05, 'retarget without a visible jump');
     await advance(500);
     assert.deepEqual(await position(), end);
     await toggle.uncheck();
