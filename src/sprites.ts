@@ -33,7 +33,7 @@ interface Binding {
     pose?: Pose;
     flight?: {from: Pose; start: number; duration: number};
     lease: SpriteLease; target: SpriteTargetPort; element: HTMLElement; anchorId: string;
-    canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; bubble: HTMLDivElement;
+    canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; bubble: HTMLDivElement; tail: HTMLDivElement;
     shadow?: HTMLCanvasElement;
     side: SpriteSide; offsetX: number; offsetY: number; originX: number; originY: number;
     signature: string; width: number; height: number; suppressed: boolean; started: number;
@@ -64,6 +64,35 @@ function paintShadow(binding: Binding) {
     context.globalCompositeOperation = 'source-in';
     context.fillStyle = 'rgba(18, 26, 54, .56)';
     context.fillRect(0, 0, shadow.width, shadow.height);
+}
+
+/** Pair speakers keep the chat log's colours: the first on white, the second on green. */
+const speechColours = [{background: 'white', border: '#6852b8'}, {background: '#92ef88', border: '#3f7a36'}] as const;
+function paintSpeech(binding: Binding) {
+    const colour = speechColours[binding.pair?.index ?? 0];
+    for (const element of [binding.bubble, binding.tail]) {
+        element.style.background = colour.background;
+        element.style.borderColor = colour.border;
+    }
+    binding.bubble.dataset.twGuideSpeaker = String(binding.pair?.index ?? 0);
+}
+function hideSpeech(binding: Binding) {
+    binding.bubble.style.display = 'none';
+    binding.tail.style.display = 'none';
+}
+/** Point the tail from the bubble edge at the speaker, so the companion's silence is unambiguous. */
+function placeTail(binding: Binding, bubble: {x: number; y: number; width: number; height: number},
+    speaker: {x: number; y: number}) {
+    const {tail} = binding;
+    const size = 14, inset = 18;
+    if (bubble.width < inset * 2) {tail.style.display = 'none'; return;}
+    const down = bubble.y + bubble.height / 2 < speaker.y;
+    const x = Math.max(bubble.x + inset, Math.min(bubble.x + bubble.width - inset, speaker.x));
+    const edge = down ? bubble.y + bubble.height - 1 : bubble.y + 1;
+    tail.style.left = x - size / 2 + 'px'; tail.style.top = edge - size / 2 + 'px';
+    tail.style.borderWidth = down ? '0 2px 2px 0' : '2px 0 0 2px';
+    tail.dataset.twGuideSpeechTail = down ? 'down' : 'up';
+    tail.style.display = 'block';
 }
 
 function showActor(binding: Binding, visible: boolean) {
@@ -205,14 +234,19 @@ export class GuideSprites {
         const bubble = this.document.createElement('div');
         bubble.dataset.twGuideSpeech = target.id;
         bubble.setAttribute('role', 'status');
-        bubble.style.cssText = 'position:fixed;display:none;pointer-events:none;box-sizing:border-box;max-width:min(300px,100vw);max-height:40vh;overflow:auto;padding:12px 16px;border:2px solid #6852b8;border-radius:18px;background:white;color:#222;font:16px/1.5 sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;';
+        bubble.style.cssText = 'position:fixed;display:none;pointer-events:none;box-sizing:border-box;max-width:min(300px,100vw);max-height:40vh;overflow:auto;padding:12px 16px;border:2px solid;border-radius:18px;color:#222;font:16px/1.5 sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;';
         bubble.textContent = options.message || '';
         this.root.appendChild(bubble);
+        const tail = this.document.createElement('div');
+        tail.setAttribute('aria-hidden', 'true');
+        tail.style.cssText = 'position:fixed;display:none;pointer-events:none;box-sizing:border-box;width:14px;height:14px;border-style:solid;transform:rotate(45deg);';
+        this.root.appendChild(tail);
         const lease = {id: ++this.serial, spriteId: target.id};
-        const binding: Binding = {lease, target, element: anchor.element, anchorId, canvas, context, bubble, side,
+        const binding: Binding = {lease, target, element: anchor.element, anchorId, canvas, context, bubble, tail, side,
             offsetX: options.offsetX ?? 0, offsetY: options.offsetY ?? 0, originX: target.x ?? 0, originY: target.y ?? 0,
             signature: '', width: 0, height: 0, suppressed: false, started: this.document.defaultView!.performance.now(),
             showWhenHidden: options.showWhenHidden === true, pair: options.pair, onLost: options.onLost};
+        paintSpeech(binding);
         const pending = new Promise<GuideResult>(resolve => {binding.settle = resolve;});
         this.bindings.set(lease.id, binding);
         if (options.signal) {
@@ -246,9 +280,10 @@ export class GuideSprites {
         if (options.pair !== undefined) {
             binding.pair = options.pair;
             binding.speechVisible = undefined;
+            paintSpeech(binding);
         }
         const transition = binding.pair || this.document.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? '' : 'left 300ms ease, top 300ms ease';
-        binding.canvas.style.transition = transition; binding.bubble.style.transition = transition;
+        binding.canvas.style.transition = transition; binding.bubble.style.transition = transition; binding.tail.style.transition = transition;
         this.update(binding);
         return this.bindings.has(lease.id) ? this.record('completed', anchorId, 'sprite-presented') :
             this.record('unavailable', anchorId, 'sprite-unavailable');
@@ -266,7 +301,7 @@ export class GuideSprites {
     }
     private hideMember(binding: Binding) {
         binding.pointer?.remove(); binding.pointer = undefined;
-        showActor(binding, false); binding.bubble.style.display = 'none';
+        showActor(binding, false); hideSpeech(binding);
         this.reportSpeech(binding, false);
     }
     private update(binding: Binding) {
@@ -357,7 +392,7 @@ export class GuideSprites {
                 member.canvas.style.transform = transform;
                 if (member.shadow) member.shadow.style.transform = 'translate(3px,5px) ' + transform;
                 if (rect && space < height + 70) {
-                    showActor(member, false); member.bubble.style.display = 'none';
+                    showActor(member, false); hideSpeech(member);
                 } else this.render(member, pos, row.bounds, below, !!motion);
                 this.reportSpeech(member, member.bubble.style.display === 'block');
             }
@@ -386,14 +421,17 @@ export class GuideSprites {
         showActor(binding, visible);
         const bubble = binding.bubble;
         bubble.style.display = !moving && visible && bubble.textContent ? 'block' : 'none';
-        if (bubble.style.display !== 'none') {
+        if (bubble.style.display === 'none') binding.tail.style.display = 'none';
+        else {
             const available = below === undefined ? view.innerHeight : (below ? view.innerHeight - speechAnchor.bottom : speechAnchor.top) - 20;
-            if (available < 54) {bubble.style.display = 'none'; return;}
+            if (available < 54) {hideSpeech(binding); return;}
             bubble.style.maxHeight = Math.min(available, view.innerHeight * 0.4) + 'px';
             const box = bubble.getBoundingClientRect();
             const speech = spritePosition(speechAnchor, box.width, box.height, below ? 'bottom' : 'top',
             {width: view.innerWidth, height: view.innerHeight});
             bubble.style.left = speech.x + 'px'; bubble.style.top = speech.y + 'px';
+            placeTail(binding, {...speech, width: box.width, height: box.height},
+                {x: position.x + binding.width / 2, y: position.y + binding.height / 2});
         }
     }
     /** Suppress the native presentation again after normal VM blocks update the drawable. */
@@ -414,7 +452,7 @@ export class GuideSprites {
         this.bindings.delete(lease.id);
         this.reportSpeech(binding, false);
         binding.pointer?.remove();
-        binding.shadow?.remove(); binding.canvas.remove(); binding.bubble.remove(); binding.removeAbort?.();
+        binding.shadow?.remove(); binding.canvas.remove(); binding.bubble.remove(); binding.tail.remove(); binding.removeAbort?.();
         if (binding.suppressed && this.runtime.targets?.includes(binding.target)) {
             this.runtime.renderer?.updateDrawableVisible(binding.target.drawableID, binding.target.visible);
             this.runtime.requestRedraw?.();

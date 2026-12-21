@@ -59,6 +59,20 @@ test('paired canvases stay still through speaker and bubble changes, move togeth
         await page.evaluate(turn => (window as any).pair.update('workspace', turn % 2, 'Different speech. '.repeat(turn * 5 + 1)), turn);
         assert.deepEqual(await positions(), before);
         assert.equal(await page.locator('[data-tw-guide-speech]:visible').count(), 1);
+        // The speaker is told apart by colour and by a tail that ends over that speaker.
+        const speech = await page.evaluate(() => {
+            const bubble = [...document.querySelectorAll<HTMLElement>('[data-tw-guide-speech]')].find(el => el.style.display === 'block')!;
+            const tails = [...document.querySelectorAll<HTMLElement>('[data-tw-guide-speech-tail]')].filter(el => el.style.display === 'block');
+            const speaker = document.querySelector<HTMLElement>('[data-tw-guide-sprite="' + bubble.dataset.twGuideSpeech + '"]')!.getBoundingClientRect();
+            const tail = tails[0]!.getBoundingClientRect(), box = bubble.getBoundingClientRect();
+            return {tails: tails.length, background: getComputedStyle(bubble).backgroundColor,
+                tailBackground: getComputedStyle(tails[0]!).backgroundColor, direction: tails[0]!.dataset.twGuideSpeechTail,
+                hidden: tails[0]!.getAttribute('aria-hidden'), overSpeaker: tail.left + tail.width / 2 >= speaker.left && tail.left + tail.width / 2 <= speaker.right,
+                edge: tails[0]!.dataset.twGuideSpeechTail === 'down' ? tail.bottom > box.bottom : tail.top < box.top};
+        });
+        assert.deepEqual(speech, {tails: 1, background: turn % 2 ? 'rgb(146, 239, 136)' : 'rgb(255, 255, 255)',
+            tailBackground: turn % 2 ? 'rgb(146, 239, 136)' : 'rgb(255, 255, 255)', direction: speech.direction,
+            hidden: 'true', overSpeaker: true, edge: true});
     }
     await page.evaluate(() => (window as any).pair.update('search', 0, 'Use the actual search field.'));
     const moved = await positions();
