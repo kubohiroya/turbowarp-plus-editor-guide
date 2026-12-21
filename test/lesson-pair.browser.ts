@@ -70,8 +70,8 @@ test('paired canvases stay still through speaker and bubble changes, move togeth
                 hidden: tails[0]!.getAttribute('aria-hidden'), overSpeaker: tail.left + tail.width / 2 >= speaker.left && tail.left + tail.width / 2 <= speaker.right,
                 edge: tails[0]!.dataset.twGuideSpeechTail === 'down' ? tail.bottom > box.bottom : tail.top < box.top};
         });
-        assert.deepEqual(speech, {tails: 1, background: turn % 2 ? 'rgb(146, 239, 136)' : 'rgb(255, 255, 255)',
-            tailBackground: turn % 2 ? 'rgb(146, 239, 136)' : 'rgb(255, 255, 255)', direction: speech.direction,
+        assert.deepEqual(speech, {tails: 1, background: turn % 2 ? 'rgb(146, 239, 136)' : 'rgb(226, 239, 255)',
+            tailBackground: turn % 2 ? 'rgb(146, 239, 136)' : 'rgb(226, 239, 255)', direction: speech.direction,
             hidden: 'true', overSpeaker: true, edge: true});
     }
     await page.evaluate(() => (window as any).pair.update('search', 0, 'Use the actual search field.'));
