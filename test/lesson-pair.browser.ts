@@ -68,11 +68,13 @@ test('paired canvases stay still through speaker and bubble changes, move togeth
             return {tails: tails.length, background: getComputedStyle(bubble).backgroundColor,
                 tailBackground: getComputedStyle(tails[0]!).backgroundColor, direction: tails[0]!.dataset.twGuideSpeechTail,
                 hidden: tails[0]!.getAttribute('aria-hidden'), overSpeaker: tail.left + tail.width / 2 >= speaker.left && tail.left + tail.width / 2 <= speaker.right,
-                edge: tails[0]!.dataset.twGuideSpeechTail === 'down' ? tail.bottom > box.bottom : tail.top < box.top};
+                edge: tails[0]!.dataset.twGuideSpeechTail === 'down' ? tail.bottom > box.bottom : tail.top < box.top,
+                // The tip stays clear of the sprite, or a green tail melts into Moko's green body.
+                clear: (tails[0]!.dataset.twGuideSpeechTail === 'down' ? speaker.top - tail.bottom : tail.top - speaker.bottom) >= 8};
         });
         assert.deepEqual(speech, {tails: 1, background: turn % 2 ? 'rgb(146, 239, 136)' : 'rgb(226, 239, 255)',
             tailBackground: turn % 2 ? 'rgb(146, 239, 136)' : 'rgb(226, 239, 255)', direction: speech.direction,
-            hidden: 'true', overSpeaker: true, edge: true});
+            hidden: 'true', overSpeaker: true, edge: true, clear: true});
     }
     await page.evaluate(() => (window as any).pair.update('search', 0, 'Use the actual search field.'));
     const moved = await positions();
