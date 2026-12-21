@@ -80,6 +80,8 @@ function hideSpeech(binding: Binding) {
     binding.bubble.style.display = 'none';
     binding.tail.style.display = 'none';
 }
+/** Room for the tail's tip (about 10px past the bubble edge) plus clear space before the speaker. */
+const speechGap = 20;
 /** Point the tail from the bubble edge at the speaker, so the companion's silence is unambiguous. */
 function placeTail(binding: Binding, bubble: {x: number; y: number; width: number; height: number},
     speaker: {x: number; y: number}) {
@@ -153,8 +155,7 @@ function validPair(pair: SpritePlaceOptions['pair']) {
     return pair === undefined || !!pair && typeof pair.id === 'string' && pair.id.length > 0 && [0, 1].includes(pair.index);
 }
 export function spritePosition(rect: {left: number; top: number; right: number; bottom: number},
-    width: number, height: number, side: SpriteSide, viewport: {width: number; height: number}, dx = 0, dy = 0) {
-    const gap = 12;
+    width: number, height: number, side: SpriteSide, viewport: {width: number; height: number}, dx = 0, dy = 0, gap = 12) {
     let x = (rect.left + rect.right - width) / 2;
     let y = (rect.top + rect.bottom - height) / 2;
     if (side === 'left') x = rect.left - width - gap;
@@ -424,7 +425,7 @@ export class GuideSprites {
             bubble.style.maxHeight = Math.min(available, view.innerHeight * 0.4) + 'px';
             const box = bubble.getBoundingClientRect();
             const speech = spritePosition(speechAnchor, box.width, box.height, below ? 'bottom' : 'top',
-            {width: view.innerWidth, height: view.innerHeight});
+            {width: view.innerWidth, height: view.innerHeight}, 0, 0, speechGap);
             bubble.style.left = speech.x + 'px'; bubble.style.top = speech.y + 'px';
             placeTail(binding, {...speech, width: box.width, height: box.height},
                 {x: position.x + binding.width / 2, y: position.y + binding.height / 2});
