@@ -82,6 +82,9 @@ export async function loadLessonManifest(source: string, pageURL: string, reques
             if (!step || typeof step.id !== 'string' || typeof step.text !== 'string' || !Object.prototype.hasOwnProperty.call(actors, step.actor) ||
                 !step.placement || Object.keys(actors).some(actor => !step.placement[actor] ||
                     typeof step.placement[actor]!.target !== 'string')) throw new Error('Invalid lesson step');
+            if (step.costumes !== undefined && (!step.costumes || typeof step.costumes !== 'object' ||
+                Array.isArray(step.costumes) || Object.entries(step.costumes).some(([actor, name]) =>
+                    !Object.hasOwn(actors, actor) || typeof name !== 'string' || !name.trim()))) throw new Error('Invalid lesson costumes');
             if (step.point !== undefined && !isGuidePoint(step.point)) throw new Error('Invalid lesson point');
             if (step.stamp && (typeof step.stamp.src !== 'string' || typeof step.stamp.alt !== 'string')) throw new Error('Invalid lesson stamp');
             if (step.links !== undefined && (!Array.isArray(step.links) || step.links.some((link: {label: string; url: string}) => !link ||

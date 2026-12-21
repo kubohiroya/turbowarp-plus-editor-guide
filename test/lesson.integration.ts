@@ -23,6 +23,10 @@ test('talk lessons add and select real sprites in the fixed Editor and preserve 
         if (errors.length) console.log('Page errors:', errors);
         await browser.close();
     });
+    // Capture the original project before automatic sprite import.
+    let resume!: () => void;
+    const ready = new Promise<void>(resolve => {resume = resolve;});
+    await page.route('**/*.sprite3', async route => {await ready; await route.continue();}, {times: 1});
     await page.goto(process.env.GUIDE_LESSON_EDITOR_URL!);
     await page.waitForFunction(() => Boolean((window as any).vm?.runtime?.getTargetForStage()), undefined, {timeout: 20000});
     const lesson = page.locator('.tw-lesson');
@@ -33,12 +37,12 @@ test('talk lessons add and select real sprites in the fixed Editor and preserve 
         throw error;
     }
     const checkbox = lesson.getByRole('checkbox', {name: 'とびだすガイド'});
-    assert.equal(await checkbox.isChecked(), false);
+    assert.equal(await checkbox.isChecked(), true);
     const original = await page.evaluate(() => (window as any).vm.runtime.targets.map((target: any) => ({id: target.id,
         name: target.getName(), blocks: JSON.stringify(target.blocks._blocks), visible: target.visible})));
     assert.equal(await lesson.locator('canvas,iframe,[class*=blockly]').count(), 0);
     assert.equal(await lesson.getByRole('heading', {level: 2}).textContent(), '作品全体からのキーワード検索');
-    await checkbox.check();
+    resume();
     await page.waitForFunction(() => document.querySelectorAll('[data-tw-guide-sprite]').length === 2, undefined, {timeout: 20000});
     await page.waitForFunction(() => (window as any).vm.editingTarget?.getName() === '講座：作品全体からのキーワード検索');
     await page.waitForFunction(() => (window as any).ScratchBlocks?.getMainWorkspace().getAllBlocks().some((block: any) => block.type === 'data_changevariableby'));
@@ -55,6 +59,7 @@ test('talk lessons add and select real sprites in the fixed Editor and preserve 
         }), true);
     }
     const actorIds = await actors.evaluateAll(elements => elements.map(element => element.getAttribute('data-tw-guide-sprite')));
+    await page.locator('[data-tw-guide-speech]:visible').first().waitFor();
     const before = await actors.first().boundingBox();
     await lesson.getByRole('button', {name: '次 →', exact: true}).click();
     const current = lesson.locator('.tw-lesson-message[aria-current=true] .tw-lesson-bubble');
@@ -164,12 +169,11 @@ test('talk lessons add and select real sprites in the fixed Editor and preserve 
     await catalogue.locator('#chapter-04 a').click();
     await catalogue.locator('.tw-lesson').waitFor();
     const practiceBox = catalogue.getByRole('checkbox', {name: 'とびだすガイド'});
-    assert.equal(await practiceBox.isChecked(), false);
-    const count = await catalogue.evaluate(() => (window as any).vm.runtime.targets.length);
-    await practiceBox.check();
+    assert.equal(await practiceBox.isChecked(), true);
+    await catalogue.locator('[data-tw-guide-speech]:visible').first().waitFor();
     await catalogue.waitForFunction(() => document.querySelectorAll('[data-tw-guide-sprite]').length === 2);
     assert.equal(await catalogue.evaluate(() => (window as any).vm.editingTarget.getName()), '関数れんしゅう');
-    assert.equal(await catalogue.evaluate(() => (window as any).vm.runtime.targets.length), count + 3);
+    assert.equal(await catalogue.evaluate(() => (window as any).vm.runtime.targets.length), ids.length);
     const speaker = catalogue.locator('[data-tw-guide-sprite]').first();
     const initial = await speaker.boundingBox();
     await catalogue.getByRole('button', {name: '次 →', exact: true}).click();

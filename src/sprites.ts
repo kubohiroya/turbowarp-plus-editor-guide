@@ -25,9 +25,13 @@ export interface SpriteRuntimePort {
 export interface SpriteLease {id: number; spriteId: string}
 export interface SpritePlaceOptions {side?: SpriteSide; offsetX?: number; offsetY?: number; message?: string;
     signal?: AbortSignal; onLost?(reason: string): void; showWhenHidden?: boolean;
-    pair?: {id: string; index: 0 | 1; cue?: PointBinding; onSpeechVisible?(visible: boolean): void}}
+    pair?: {id: string; index: 0 | 1; origin?: () => DOMRect | undefined; cue?: PointBinding; onSpeechVisible?(visible: boolean): void}}
 interface PointEditor {workspace(): PointWorkspace | undefined; editing(): string | undefined}
+interface Pose {x: number; y: number; scale: number}
 interface Binding {
+    location?: string;
+    pose?: Pose;
+    flight?: {from: Pose; start: number; duration: number};
     lease: SpriteLease; target: SpriteTargetPort; element: HTMLElement; anchorId: string;
     canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; bubble: HTMLDivElement;
     shadow?: HTMLCanvasElement;
@@ -84,6 +88,36 @@ export function spritePairPositions(rect: {left: number; top: number; right: num
     y = Math.max(margin, Math.min(Math.max(margin, viewport.height - height - margin), y));
     return {positions: [{x, y: y + height - sizes[0].height}, {x: x + sizes[0].width + gap, y: y + height - sizes[1].height}],
         bounds: {left: x, right: x + width, top: y, bottom: y + height}};
+}
+
+/** Use one clock and one centre for the two costumes and their shadows. */
+function flyPair(first: Binding, row: ReturnType<typeof spritePairPositions>, view: Window) {
+    const {left, right, top, bottom} = row.bounds;
+    const x = (left + right) / 2, y = (top + bottom) / 2;
+    const location = JSON.stringify([first.anchorId, first.pair!.cue?.point]);
+    const now = view.performance.now();
+    if (first.location !== location) {
+        const chat = !first.pose && first.pair!.origin?.();
+        const from = first.pose ?? (chat && chat.width && chat.height ?
+            {x: chat.left + chat.width / 2, y: chat.top + chat.height / 2, scale: 0.4} : undefined);
+        first.location = location;
+        first.flight = from && Math.hypot(from.x - x, from.y - y) > 2 ?
+            {from, start: now, duration: first.pose ? 420 : 620} : undefined;
+    }
+    const flight = first.flight;
+    if (!flight || now >= flight.start + flight.duration || view.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        first.flight = undefined;
+        first.pose = {x, y, scale: 1};
+        return;
+    }
+    const {from} = flight;
+    const t = (now - flight.start) / flight.duration;
+    const ease = t * t * (3 - 2 * t);
+    const lift = Math.min(70, Math.hypot(from.x - x, from.y - y) * 0.14) * 4 * ease * (1 - ease);
+    const scale = from.scale + (1 - from.scale) * (1 - (1 - t) ** 3);
+    first.pose = {x: from.x + (x - from.x) * ease,
+        y: Math.max((y - top) * scale, from.y + (y - from.y) * ease - lift), scale};
+    return {x: first.pose.x - x, y: first.pose.y - y, scale};
 }
 
 function validPair(pair: SpritePlaceOptions['pair']) {
@@ -311,10 +345,20 @@ export class GuideSprites {
                 first.pointer?.remove(); first.pointer = undefined;
             }
             const row = spritePairPositions(anchor, [first, second], {width: view.innerWidth, height: view.innerHeight});
+            const motion = first.pair!.origin && flyPair(first, row, view);
             for (const [i, member] of pair.entries()) {
+                const pos = row.positions[i]!;
+                let transform = '';
+                if (motion) {
+                    const dx = pos.x + member.width / 2 - (row.bounds.left + row.bounds.right) / 2;
+                    const dy = pos.y + member.height / 2 - (row.bounds.top + row.bounds.bottom) / 2;
+                    transform = `translate(${motion.x + dx * (motion.scale - 1)}px, ${motion.y + dy * (motion.scale - 1)}px) scale(${motion.scale})`;
+                }
+                member.canvas.style.transform = transform;
+                if (member.shadow) member.shadow.style.transform = 'translate(3px,5px) ' + transform;
                 if (rect && space < height + 70) {
                     showActor(member, false); member.bubble.style.display = 'none';
-                } else this.render(member, row.positions[i]!, row.bounds, below);
+                } else this.render(member, pos, row.bounds, below, !!motion);
                 this.reportSpeech(member, member.bubble.style.display === 'block');
             }
             return;
@@ -326,7 +370,7 @@ export class GuideSprites {
             top: position.y, bottom: position.y + binding.height});
     }
     private render(binding: Binding, position: {x: number; y: number}, speechAnchor: {left: number; right: number; top: number; bottom: number},
-        below?: boolean) {
+        below?: boolean, moving = false) {
         const {target, canvas} = binding;
         const view = this.document.defaultView!;
         // CSS serializes fractional positions with reduced precision. Use the same
@@ -341,7 +385,7 @@ export class GuideSprites {
         const visible = target.visible || binding.showWhenHidden;
         showActor(binding, visible);
         const bubble = binding.bubble;
-        bubble.style.display = visible && bubble.textContent ? 'block' : 'none';
+        bubble.style.display = !moving && visible && bubble.textContent ? 'block' : 'none';
         if (bubble.style.display !== 'none') {
             const available = below === undefined ? view.innerHeight : (below ? view.innerHeight - speechAnchor.bottom : speechAnchor.top) - 20;
             if (available < 54) {bubble.style.display = 'none'; return;}

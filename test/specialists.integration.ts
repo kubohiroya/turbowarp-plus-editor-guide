@@ -72,11 +72,15 @@ test('all specialty lessons use the shared talk UI and actual Editor sprites, wi
             const data = await (await page.request.get(new URL(item.file, root).href)).json();
             const url = new URL(base); url.searchParams.set('locale', 'ja'); url.searchParams.set('twPlusStandardLayout', '1');
             url.searchParams.set('twPlusLesson', new URL(item.file, root).href);
+            // Capture the original project before automatic sprite import.
+            let resume!: () => void;
+            const ready = new Promise<void>(resolve => {resume = resolve;});
+            await page.route('**/*.sprite3', async route => {await ready; await route.continue();}, {times: 1});
             await page.goto(url.href, {waitUntil: 'domcontentloaded'});
             const lesson = page.locator('.tw-lesson'); await lesson.waitFor({timeout: 30000});
             await page.waitForFunction(() => Boolean((window as any).vm?.runtime?.getTargetForStage()));
             const checkbox = lesson.getByRole('checkbox', {name: 'とびだすガイド'});
-            assert.equal(await checkbox.isChecked(), false, current);
+            assert.equal(await checkbox.isChecked(), true, current);
             assert.equal(await lesson.locator('h2').textContent(), data.title);
             assert.equal(await lesson.locator('.tw-lesson-summary').textContent(), data.summary);
             assert.equal(await lesson.locator('canvas,iframe,[class*=blockly]').count(), 0);
@@ -84,7 +88,7 @@ test('all specialty lessons use the shared talk UI and actual Editor sprites, wi
             const original = await page.evaluate(() => (window as any).vm.runtime.targets.map((target: any) => ({id: target.id,
                 blocks: JSON.stringify(target.blocks._blocks), visible: target.visible,
                 variables: Object.values(target.variables).filter((variable: any) => variable.type !== 'broadcast_msg').map((variable: any) => ({name: variable.name, value: variable.value}))})));
-            await checkbox.check();
+            resume();
             await page.waitForFunction(() => document.querySelectorAll('[data-tw-guide-sprite]').length === 2 && (window as any).vm.editingTarget?.getName().startsWith('講座：'), undefined, {timeout: 20000});
             const targetId = await page.evaluate(() => (window as any).vm.editingTarget.id);
             const ids = await page.evaluate(() => (window as any).vm.runtime.targets.map((target: any) => target.id));

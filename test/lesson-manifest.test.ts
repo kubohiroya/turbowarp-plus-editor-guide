@@ -24,7 +24,20 @@ test('speech cues are logical controls or practice blocks, never arbitrary selec
     }
 });
 
-test('opening a manifest fetches no sprite until the learner opts into the guide', async () => {
+test('costume cues name only lesson actors and never supply asset paths to the VM', async () => {
+    const open = (costumes: unknown) => {
+        const data = manifest();
+        Object.assign(data.sections[0]!.steps[0]!, {costumes});
+        return loadLessonManifest('/sample.json', 'https://example.org/', async () => new Response(JSON.stringify(data)));
+    };
+    const costumes = {pura: 'PuraIdle', moko: 'MokoCelebrate'};
+    assert.deepEqual((await open(costumes)).sections[0]!.steps[0]!.costumes, costumes);
+    for (const invalid of [null, [], 1, {other: 'pose'}, {pura: ''}, {moko: 0}]) {
+        await assert.rejects(open(invalid), /Invalid lesson costumes/);
+    }
+});
+
+test('loading the manifest alone fetches no sprites', async () => {
     const requests: string[] = [];
     const request: typeof fetch = async input => {
         requests.push(String(input));

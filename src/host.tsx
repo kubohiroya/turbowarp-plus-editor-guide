@@ -44,7 +44,7 @@ export interface EditorGuideOptions {
     requestTutorialLayout?: (isCurrent: () => boolean) => Promise<boolean>;
 }
 export interface LessonHandle {controller: LessonController; close(): void}
-export interface LessonViewOptions {container?: HTMLElement; onClose?(): void}
+export interface LessonViewOptions {container?: HTMLElement; onClose?(): void; autoEnable?: boolean}
 interface Bridge {guide: Guide | null; sprites: GuideSprites | null; next: NextLessonButton | null; locale: string;
     openLesson?: (lesson: GuideLesson, options?: LessonViewOptions) => LessonHandle}
 const bridges = new WeakMap<object, Bridge>();
@@ -197,7 +197,8 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
         activeLesson?.close();
         const surface = options.container || document.createElement('div');
         if (surface.ownerDocument !== document) throw new Error('Lesson must use the editor document');
-        const controller = new LessonController(lesson, vm as LessonVm, sprites);
+        const controller = new LessonController(lesson, vm as LessonVm, sprites,
+            () => surface.querySelector('.tw-lesson-log')?.getBoundingClientRect());
         if (!options.container) {
             surface.dataset.twGuideLessonWindow = 'true';
             surface.style.cssText = 'position:fixed;right:16px;top:60px;width:min(560px,calc(100vw - 32px));height:min(680px,calc(100vh - 80px));z-index:2147482990;resize:both;overflow:hidden;';
@@ -219,6 +220,7 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
             if (!accepted) {handle.close(); return;}
             if (!options.container) document.body.appendChild(surface);
             mounted = true;
+            if (options.autoEnable) void controller.setEnabled(true);
             ReactDOM.render(<LessonView controller={controller} locale={locale} onClose={handle.close}/>, surface);
         };
         if (requestTutorialLayout) {
@@ -291,7 +293,20 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
                 const pageURL = document.defaultView?.location.href;
                 const source = pageURL && new URL(pageURL).searchParams.get('twPlusLesson');
                 if (source) void loadLessonManifest(source, pageURL!).then(lesson => {
-                    if (!disposed) bridge.openLesson?.(lesson);
+                    if (disposed) return;
+                    // External manifests still require a deliberate choice before importing into a project.
+                    const autoEnable = new URL(source, pageURL!).origin === new URL(pageURL!).origin;
+                    const open = () => {
+                        if (!disposed) bridge.openLesson?.(lesson, {autoEnable});
+                    };
+                    if (autoEnable && runtime?.on && (runtime.off || runtime.removeListener) &&
+                        !runtime.targets?.some(target => target.isStage)) {
+                        // A fast manifest can arrive before the initial project. Never import into a transient VM.
+                        const loaded = () => {unsubscribe(); open();};
+                        const unsubscribe = () => (runtime.off || runtime.removeListener)!.call(runtime, 'PROJECT_LOADED', loaded);
+                        runtime.on('PROJECT_LOADED', loaded);
+                        disposals.push(unsubscribe);
+                    } else open();
                 }).catch(error => {
                     if (disposed) return;
                     const notice = document.createElement('div');

@@ -64,6 +64,34 @@ test('only enabling imports real VM targets, and presentation follows selection 
     f.controller.dispose();
 });
 
+test('the pair follows costume names across jumps, backtracking and re-enabling', async () => {
+    const f = fixture();
+    const {controller} = f;
+    const steps = controller.lesson.sections.flatMap(section => section.steps);
+    steps[0]!.costumes = {pura: 'Idle', moko: 'Think'};
+    steps[1]!.costumes = {pura: 'Explain', moko: 'Idle'};
+    steps[2]!.costumes = {pura: 'Missing', moko: 'Celebrate'};
+    await controller.setEnabled(true);
+    const poses = ['Idle', 'Think', 'Explain', 'Celebrate'];
+    const current = ['Idle', 'Idle'];
+    f.targets.slice(2).forEach((target, i) => Object.assign(target, {
+        getCostumeIndexByName: (name: string) => poses.indexOf(name),
+        setCostume: (index: number) => {current[i] = poses[index]!;}
+    }));
+    controller.action(1);
+    assert.deepEqual(current, ['Explain', 'Idle']);
+    controller.section(1);
+    assert.deepEqual(current, ['Explain', 'Celebrate']);
+    controller.action(-1);
+    assert.deepEqual(current, ['Explain', 'Idle']);
+    await controller.setEnabled(false);
+    controller.section(0);
+    await controller.setEnabled(true);
+    assert.deepEqual(current, ['Idle', 'Think']);
+    assert.equal(f.imports, 3);
+    controller.dispose();
+});
+
 test('off and on preserve the conversation and practice target without duplicate imports', async () => {
     const f = fixture(); await f.controller.setEnabled(true);
     f.controller.action(1);

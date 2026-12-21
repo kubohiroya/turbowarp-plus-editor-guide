@@ -89,3 +89,87 @@ test('a pending, declined or superseded layout switch never mounts a lesson or i
     });
     assert.deepEqual(result, [false, false, false, true, false]);
 });
+
+test('a lesson URL launches the pair from chat, retargets in flight and respects reduced motion', async t => {
+    const bundle = await build({stdin: {resolveDir: process.cwd(), loader: 'ts', contents: `
+        import {attachEditorGuide} from './src/host';
+        const targets = [{id:'stage', isStage:true}];
+        const vm = {
+            runtime: {targets, renderer:{canvas:document.createElement('canvas'),
+                getBounds:()=>({left:0,right:70,bottom:0,top:80}), updateDrawableVisible(){},
+                extractDrawableScreenSpace:()=>({imageData:new ImageData(70,80)})}},
+            async addSprite(){targets.push({id:String(targets.length),drawableID:targets.length,visible:false})},
+            editingTarget:null, setEditingTarget(id){vm.editingTarget={id}},
+            extensionManager:{addBuiltinExtension(){},isExtensionLoaded:()=>true}
+        };
+        let now = 0;
+        performance.now = () => now;
+        const host = attachEditorGuide({vm, document, locale:'ja', targets:['a','b'].map(id=>({
+            id, label:id, resolve:()=>document.getElementById(id)
+        }))});
+        window.advance = ms => {now += ms; host.sprites.afterExecute()};
+    `}, bundle: true, write: false, platform: 'browser', target: 'es2017', define: {'process.env.NODE_ENV': '"production"'}});
+    const browser = await chromium.launch({headless: true}); t.after(() => browser.close());
+    const page = await browser.newPage({viewport: {width: 1400, height: 850}, reducedMotion: 'no-preference'});
+    page.setDefaultTimeout(5000);
+    const actor = {name: 'actor', icon: 'image.png', sprite: 'actor.sprite3'};
+    const lesson = {version: 1, id: 'test', title: 'Test', summary: 'Test', sprite: 'practice.sprite3',
+        actors: {pura: actor, moko: actor}, sections: ['a', 'a', 'b', 'a'].map((target, i) => ({
+            id: String(i), title: String(i), steps: [{id: String(i), actor: i % 2 ? 'pura' : 'moko', text: 'Line ' + i,
+                placement: {pura: {target}, moko: {target}}}]
+        }))};
+    let imports = 0;
+    await page.route('**/*', route => {
+        const url = route.request().url();
+        if (url.endsWith('.sprite3')) imports++;
+        if (new URL(url).pathname.endsWith('.json')) return route.fulfill({json: lesson, headers: {'access-control-allow-origin': '*'}});
+        return route.fulfill({contentType: 'text/html', body: '<button id="a">A</button><button id="b" style="position:absolute;top:450px;left:480px">B</button>'});
+    });
+    const open = async (url: string) => {
+        await page.goto('https://editor.test/?twPlusLesson=' + encodeURIComponent(url));
+        await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+        await page.locator('.tw-lesson').waitFor();
+    };
+    await open('/course.json');
+    const toggle = page.getByRole('checkbox');
+    const actors = page.locator('[data-tw-guide-sprite]');
+    const advance = (ms: number) => page.evaluate(ms => (window as any).advance(ms), ms);
+    const position = () => actors.first().boundingBox().then(box => box!);
+    const next = () => page.getByRole('button', {name: '次 →'}).click();
+    await actors.first().waitFor();
+    assert.ok(await toggle.isChecked());
+    assert.equal(imports, 3);
+    const chat = (await page.locator('.tw-lesson-log').boundingBox())!;
+    const start = await position();
+    assert.ok(start.x > chat.x && start.x < chat.x + chat.width && start.y > chat.y && start.y < chat.y + chat.height);
+    await advance(300);
+    const middle = await position();
+    await advance(400);
+    const end = await position();
+    assert.ok(start.x > middle.x && middle.x > end.x && start.width < end.width);
+    assert.equal(await page.locator('[data-tw-guide-speech]:visible').count(), 1);
+    await next();
+    assert.deepEqual(await position(), end);
+    await next();
+    await advance(200);
+    const moving = await position();
+    assert.ok(moving.x > end.x && moving.x < 480);
+    await next();
+    // Chromium rounds each new layout origin to fractional CSS pixels before applying the transform.
+    const retargeted = await position();
+    assert.ok(Math.hypot(retargeted.x - moving.x, retargeted.y - moving.y) < 0.05, 'retarget without a visible jump');
+    await advance(500);
+    assert.deepEqual(await position(), end);
+    await toggle.uncheck();
+    assert.equal(await actors.count(), 0);
+    await page.emulateMedia({reducedMotion: 'reduce'});
+    await toggle.check();
+    await actors.first().waitFor();
+    assert.deepEqual(await position(), end);
+    await page.getByRole('button', {name: '← 前'}).click();
+    assert.ok((await position()).x > 390);
+    assert.equal(imports, 3);
+    await open('https://external.test/course.json');
+    assert.equal(await toggle.isChecked(), false);
+    assert.equal(imports, 3);
+});

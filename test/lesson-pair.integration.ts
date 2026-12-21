@@ -27,7 +27,8 @@ test('real lesson companions stay side by side and do not move when the speaker 
         await page.goto(url.href, {waitUntil: 'domcontentloaded'});
         const lesson = page.locator('.tw-lesson'); await lesson.waitFor();
         const toggle = lesson.getByRole('checkbox', {name: 'とびだすガイド'});
-        await toggle.check();
+        assert.equal(await toggle.isChecked(), true);
+        await page.locator('[data-tw-guide-speech]:visible').first().waitFor();
         await page.waitForFunction(() => [...document.querySelectorAll('[data-tw-guide-sprite]')].filter(element => (element as HTMLElement).style.display !== 'none').length === 2);
         const positions = () => page.locator('[data-tw-guide-sprite]').evaluateAll(elements => elements.map(element => {
             const rect = element.getBoundingClientRect(); return {id: element.getAttribute('data-tw-guide-sprite'),
@@ -57,6 +58,7 @@ test('real lesson companions stay side by side and do not move when the speaker 
         const beforeOff = previous;
         await toggle.uncheck(); await toggle.check();
         await page.waitForFunction(() => document.querySelectorAll('[data-tw-guide-sprite]').length === 2);
+        await page.locator('[data-tw-guide-speech]:visible').first().waitFor();
         assert.deepEqual(await positions(), beforeOff);
         results.push({lesson: data.id, stationary, relocated});
     }

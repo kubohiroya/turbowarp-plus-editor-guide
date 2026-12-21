@@ -12,6 +12,7 @@ export interface LessonStep {
     actor: string;
     text: string;
     point?: GuidePoint;
+    costumes?: Record<string, string>;
     stamp?: {src: string; alt: string};
     links?: readonly {label: string; url: string}[];
     placement: Record<string, {target: string; side?: SpritePlaceOptions['side']; offsetX?: number; offsetY?: number}>;
@@ -33,7 +34,11 @@ export interface GuideLesson {
     sprite: LessonSprite;
     sections: readonly LessonSection[];
 }
-interface LessonTarget extends SpriteTargetPort {setVisible?(visible: boolean): void}
+interface LessonTarget extends SpriteTargetPort {
+    setVisible?(visible: boolean): void;
+    getCostumeIndexByName?(name: string): number;
+    setCostume?(index: number): void;
+}
 interface LessonEvents {
     on?(event: string, listener: () => void): unknown;
     off?(event: string, listener: () => void): unknown;
@@ -78,7 +83,9 @@ export class LessonController {
     private project = 0;
     private disposed = false;
     private cleanups: Array<() => void> = [];
-    constructor(lesson: GuideLesson, vm: LessonVm, sprites: Presenter) {
+    private readonly origin?: () => DOMRect | undefined;
+    constructor(lesson: GuideLesson, vm: LessonVm, sprites: Presenter, origin?: () => DOMRect | undefined) {
+        this.origin = origin;
         if (!lesson.id || !lesson.title || !lesson.summary || Object.keys(lesson.actors).length !== 2 ||
             !lesson.actors.pura || !lesson.actors.moko || lesson.sections.length !== 4 ||
             lesson.sections.some(section => !section.steps.length)) throw new Error('Invalid lesson');
@@ -223,8 +230,13 @@ export class LessonController {
             if (epoch !== this.epoch || this.disposed || !this.state.enabled) return;
             const target = this.target(this.ids.get(actor));
             if (!target) {this.fail('guide-sprite'); return;}
+            const costume = step.costumes?.[actor];
+            if (costume && target.getCostumeIndexByName && target.setCostume) {
+                const index = target.getCostumeIndexByName(costume);
+                if (index >= 0 && target.currentCostume !== index) target.setCostume(index);
+            }
             const practiceId = this.ids.get('lesson')!;
-            const options: SpritePlaceOptions = {side: 'bottom', pair: {id: 'lesson:' + practiceId, index: index as 0 | 1,
+            const options: SpritePlaceOptions = {side: 'bottom', pair: {id: 'lesson:' + practiceId, origin: this.origin, index: index as 0 | 1,
                 ...(actor === step.actor ? {onSpeechVisible} : {}),
                 ...(step.point ? {cue: {point: step.point, practiceId}} : {})},
                 message: actor === step.actor ? step.text : '', signal, showWhenHidden: true,
