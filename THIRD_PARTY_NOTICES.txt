@@ -307,7 +307,7 @@ SOFTWARE.
 
 ---
 
-fflate@0.8.3
+fflate@0.8.4
 MIT License
 
 Copyright (c) 2026 Arjun Barrett
