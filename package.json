@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-guide",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "description": "Project-driven GUI guides for TurboWarp Plus Editor",
   "type": "module",
   "license": "MPL-2.0",
@@ -52,7 +52,7 @@
   },
   "dependencies": {
     "react-joyride": "3.2.0",
-    "fflate": "0.8.3"
+    "fflate": "0.8.4"
   },
   "devDependencies": {
     "@kubohiroya/turbowarp-runtime-adapter": "^0.6.1",
