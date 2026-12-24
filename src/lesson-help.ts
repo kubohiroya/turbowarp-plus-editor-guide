@@ -54,12 +54,12 @@ export function lessonNotes(lesson: HelpContent) {
 const prefixes = ['functions', 'git', 'vibe', 'extension-authoring', 'pair-programming', 'debugging', 'state-design',
     'events', 'playtesting', 'remix', 'distribution', 'kamishibai-authoring'];
 export function tutorialManifest(unit: string): string | undefined {
-    const intro = /^(chapter_\d{2}|keyword-search)$/.test(unit);
-    const prefix = intro ? 'intro' : prefixes.find(name => unit.startsWith(name + '-'));
+    const editorUnit = unit === 'keyword-search' || /^chapter_\d{2}(?:_[1-9]\d*)?$/.test(unit);
+    const prefix = editorUnit ? 'editor' : prefixes.find(name => unit.startsWith(name + '-'));
     // Vibe Coding uses vibe- for units and vibe-coding for the combined project.
     if (!prefix || unit === 'vibe-coding') return;
     const course = prefix === 'vibe' ? 'vibe-coding' : prefix;
-    const file = intro ? unit : unit.slice(prefix.length + 1);
+    const file = editorUnit ? unit : unit.slice(prefix.length + 1);
     if (!/^[a-z0-9][a-z0-9_-]*$/.test(file)) return;
     return `https://kubohiroya.github.io/turbowarp-plus-guides-${course}/talk-lessons/${file}.json`;
 }
