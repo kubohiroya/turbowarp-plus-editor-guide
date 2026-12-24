@@ -16,7 +16,7 @@ It is an integration feature in which the Editor passes the VM, the document and
 
 Issue: https://github.com/kubohiroya/turbowarp-plus-editor/issues/724
 
-Conversation lessons and the pop-out guide: [Introductory lessons #5](https://github.com/kubohiroya/turbowarp-plus-guides-intro/issues/5#issuecomment-7661821655)
+Conversation lessons and the pop-out guide: [Introductory lessons #5](https://github.com/kubohiroya/turbowarp-plus-guides-editor/issues/5#issuecomment-7661821655)
 
 An independent MPL-2.0 package that owns the guide UI, target matching, waiting for real actions, the Scratch blocks and disposal. The Editor passes the VM, the document and the public APIs.
 
