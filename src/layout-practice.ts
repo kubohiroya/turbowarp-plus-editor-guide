@@ -5,6 +5,7 @@ import type {PointWorkspace} from './point.js';
 type Point = {x: number; y: number};
 // The lesson supplies block IDs, never selectors, code or arbitrary DOM event names.
 const arities = new Map<string, number>([
+    ['escape', -1], ['copy', -3], ['jumpAcross', 2], ['unpinAll', -2],
     ['clear', 0], ['cancel', 0], ['hover', 1], ['pin', 1], ['unpin', 1],
     ['jump', 2], ['back', 2], ['toggle', -1], ['marquee', -1], ['exclude', -1],
     ['move', -2], ['add', -2], ['addAll', -2], ['neighbors', -2], ['start', -2],
@@ -15,9 +16,10 @@ export function layoutRequest(event: string) {
     const [action, ...ids] = event.split('.');
     const count = arities.get(action);
     if (count === undefined || (count < 0 ? ids.length < -count : ids.length !== count) ||
-        ids.some(id => !/^[a-zA-Z0-9-]+$/.test(id))) return;
-    const ordered = action === 'jump' || action === 'back' ? 2 :
-        action === 'add' || action === 'addAll' || action === 'move' ? 1 : 0;
+        ids.some((id, i) => action === 'copy' && i === 0 ?
+            !/^[\p{L}\p{N}-]+$/u.test(id) : !/^[a-zA-Z0-9-]+$/.test(id))) return;
+    const ordered = action === 'jump' || action === 'jumpAcross' || action === 'back' ? 2 :
+        action === 'copy' || action === 'add' || action === 'addAll' || action === 'move' ? 1 : 0;
     const members = ids.slice(ordered);
     if (new Set(members).size !== members.length) return;
     return {action, ids, matches(detail: {action: string; ids: string[]}) {
@@ -35,12 +37,14 @@ function positions(workspace: PointWorkspace, ids: string[]) {
     });
 }
 
-/** Subscribe only for the active wait. A different pane or sprite cannot finish this exercise. */
+/** Bind the wait to its original pane, including when a jump switches active tabs. */
 export function layoutTarget(current: () => PointWorkspace | undefined, editing: () => string | undefined): GuideTarget {
+    let jumpPane: HTMLElement | undefined;
+    let generation = 0;
     let last: {workspace: PointWorkspace; target?: string; ids: string[]; before: (Point | null)[]} | undefined;
     return {
         id: 'code.layout', label: '自由配置 / Free layout',
-        resolve: () => current()?.getInjectionDiv?.() || null,
+        resolve: () => jumpPane || current()?.getInjectionDiv?.() || null,
         accepts: event => Boolean(layoutRequest(event)),
         observe(element, event, complete, retry) {
             const request = layoutRequest(event)!;
@@ -69,8 +73,14 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
             // A retry may start from a different position after an unrelated drag.
             const capture = () => {if (active()) before = positions(workspace, ids);};
             const receive = (e: Event) => {
-                if (e.target !== element || !active()) return;
+                if (e.target !== element) return;
                 const detail = (e as CustomEvent).detail;
+                if (action === 'jumpAcross' && detail?.action === action) {
+                    if (target && editing() && editing() !== target && request.matches(detail)) complete();
+                    else retry();
+                    return;
+                }
+                if (!active()) return;
                 if (!request.matches(detail)) {
                     // Landing is an intermediate step when the instruction asks for Escape.
                     if (action === 'back' && detail?.action === 'jump' && request.matches({...detail, action})) return;
@@ -91,11 +101,13 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
                 complete();
             };
             if (action === 'move') element.addEventListener('mousedown', capture, true);
-            element.setAttribute('data-tw-layout-practice', '');
+            if (action === 'jumpAcross') jumpPane = element;
+            element.setAttribute('data-tw-layout-practice', action === 'copy' ? 'copy-' + ++generation : action);
             element.addEventListener('tw-plus-layout-action', receive);
             return () => {
                 element.removeEventListener('tw-plus-layout-action', receive);
                 if (action === 'move') element.removeEventListener('mousedown', capture, true);
+                jumpPane = undefined;
                 element.removeAttribute('data-tw-layout-practice');
             };
         }
