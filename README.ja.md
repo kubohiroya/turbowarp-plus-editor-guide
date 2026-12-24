@@ -16,7 +16,7 @@ Editor側でVM・document・共有Reactを渡す組み込み機能です。機�
 
 Issue: https://github.com/kubohiroya/turbowarp-plus-editor/issues/724
 
-会話形式の講座と「とびだすガイド」: [入門講座 #5](https://github.com/kubohiroya/turbowarp-plus-guides-intro/issues/5#issuecomment-7661821655)
+会話形式の講座と「とびだすガイド」: [入門講座 #5](https://github.com/kubohiroya/turbowarp-plus-guides-editor/issues/5#issuecomment-7661821655)
 
 案内UI、対象照合、実操作待ち、Scratchブロック、破棄を所有する独立MPL-2.0パッケージ。EditorはVM・document・公開APIを渡します。
 
@@ -60,7 +60,7 @@ Joyride 3.2.0と共有React 16.14を使用します。GUIの内部モジュー�
 
 `npm run typecheck`、`npm test`、`npm run build`、`npm run test:browser`を変更境界に実行します。ブラウザーはヘッドレスだけを使います。
 
-[図解付きの解説](https://github.com/kubohiroya/turbowarp-plus-guides-intro/issues/5#issuecomment-7857753151) は、入門・専門講座の各単元で4分類を切り替え、閉じたときに会話位置と操作待ちを保つことを確認します。図解だけを切り戻すには、教材側で `diagrams` 追加前の単元JSONに戻します。Guide単体を直前版に戻した場合も解説本文は読めます。
+[図解付きの解説](https://github.com/kubohiroya/turbowarp-plus-guides-editor/issues/5#issuecomment-7857753151) は、入門・専門講座の各単元で4分類を切り替え、閉じたときに会話位置と操作待ちを保つことを確認します。図解だけを切り戻すには、教材側で `diagrams` 追加前の単元JSONに戻します。Guide単体を直前版に戻した場合も解説本文は読めます。
 
 切り戻しはEditorのGuide結線と依存を戻します。作品と教材データは削除しません。
 
