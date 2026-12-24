@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MPL-2.0
+import type {GuideTarget} from './core.js';
+import type {PointWorkspace} from './point.js';
+
+type Point = {x: number; y: number};
+// The lesson supplies block IDs, never selectors, code or arbitrary DOM event names.
+const arities = new Map<string, number>([
+    ['clear', 0], ['cancel', 0], ['hover', 1], ['pin', 1], ['unpin', 1],
+    ['jump', 2], ['back', 2], ['toggle', -1], ['marquee', -1], ['exclude', -1],
+    ['move', -2], ['add', -2], ['addAll', -2], ['neighbors', -2], ['start', -2],
+    ['pause', -2], ['resume', -2], ['apply', -2], ['restore', -2]
+]);
+
+export function layoutRequest(event: string) {
+    const [action, ...ids] = event.split('.');
+    const count = arities.get(action);
+    if (count === undefined || (count < 0 ? ids.length < -count : ids.length !== count) ||
+        ids.some(id => !/^[a-zA-Z0-9-]+$/.test(id))) return;
+    const ordered = action === 'jump' || action === 'back' ? 2 :
+        action === 'add' || action === 'addAll' || action === 'move' ? 1 : 0;
+    const members = ids.slice(ordered);
+    if (new Set(members).size !== members.length) return;
+    return {action, ids, matches(detail: {action: string; ids: string[]}) {
+        return detail?.action === action && Array.isArray(detail.ids) && ids.length === detail.ids.length &&
+            ids.slice(0, ordered).every((id, i) => id === detail.ids[i]) &&
+            members.every(id => detail.ids.slice(ordered).includes(id));
+    }};
+}
+
+function positions(workspace: PointWorkspace, ids: string[]) {
+    return ids.map(id => {
+        const block = workspace.getBlockById?.(id);
+        const p = block?.getRelativeToSurfaceXY?.();
+        return !block?.getParent?.() && p ? {x: p.x, y: p.y} : null;
+    });
+}
+
+/** Subscribe only for the active wait. A different pane or sprite cannot finish this exercise. */
+export function layoutTarget(current: () => PointWorkspace | undefined, editing: () => string | undefined): GuideTarget {
+    let last: {workspace: PointWorkspace; target?: string; ids: string[]; before: (Point | null)[]} | undefined;
+    return {
+        id: 'code.layout', label: '自由配置 / Free layout',
+        resolve: () => current()?.getInjectionDiv?.() || null,
+        accepts: event => Boolean(layoutRequest(event)),
+        observe(element, event, complete, retry) {
+            const request = layoutRequest(event)!;
+            const {action, ids} = request;
+            const workspace = current()!;
+            const target = editing();
+            const active = () => current() === workspace && editing() === target;
+            const view = element.ownerDocument.defaultView!;
+            if (action === 'restore') {
+                const saved = last;
+                if (!saved || saved.workspace !== workspace || saved.target !== target ||
+                    ids.length !== saved.ids.length || ids.some(id => !saved.ids.includes(id))) return;
+
+                const check = () => {
+                    if (!active()) return;
+                    const now = positions(workspace, saved.ids);
+                    if (saved.before.every((p, i) => p && now[i] && Math.hypot(p.x - now[i].x, p.y - now[i].y) < 1)) {
+                        complete();
+                    }
+                };
+                const timer = view.setInterval(check, 120);
+                return () => view.clearInterval(timer);
+            }
+            const measure = action === 'move' || action === 'apply';
+            let before = measure ? positions(workspace, ids) : [];
+            // A retry may start from a different position after an unrelated drag.
+            const capture = () => {if (active()) before = positions(workspace, ids);};
+            const receive = (e: Event) => {
+                if (e.target !== element || !active()) return;
+                const detail = (e as CustomEvent).detail;
+                if (!request.matches(detail)) {
+                    // Landing is an intermediate step when the instruction asks for Escape.
+                    if (action === 'back' && detail?.action === 'jump' && request.matches({...detail, action})) return;
+                    if (action === 'hover' || detail?.action !== 'hover') retry();
+                    return;
+                }
+                if (measure) {
+                    const now = positions(workspace, ids);
+                    const offsets = before.map((p, i) => p && now[i] && {x: now[i].x - p.x, y: now[i].y - p.y});
+                    const first = offsets[0];
+                    if (!first || offsets.some(p => !p) || !offsets.some(p => p && Math.hypot(p.x, p.y) >= 1) ||
+                        (action === 'move' && offsets.some(p => p && Math.hypot(p.x - first.x, p.y - first.y) >= 1))) {
+                        retry();
+                        return;
+                    }
+                    last = {workspace, target, ids, before};
+                }
+                complete();
+            };
+            if (action === 'move') element.addEventListener('mousedown', capture, true);
+            element.setAttribute('data-tw-layout-practice', '');
+            element.addEventListener('tw-plus-layout-action', receive);
+            return () => {
+                element.removeEventListener('tw-plus-layout-action', receive);
+                if (action === 'move') element.removeEventListener('mousedown', capture, true);
+                element.removeAttribute('data-tw-layout-practice');
+            };
+        }
+    };
+}

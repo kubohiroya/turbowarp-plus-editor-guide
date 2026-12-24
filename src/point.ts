@@ -5,6 +5,8 @@ import type {Guide} from './core.js';
 export type GuidePoint = string | {block: string; input?: string};
 export interface PointBinding {point: GuidePoint; practiceId: string; prefix?: string}
 interface BlockPort {
+    getRelativeToSurfaceXY?(): {x: number; y: number};
+    getParent?(): unknown;
     getSvgRoot?(): SVGElement | null;
     getInputTargetBlock?(name: string): BlockPort | null;
 }
