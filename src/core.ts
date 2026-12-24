@@ -13,6 +13,10 @@ export interface GuideTarget {
 export interface GuideSnapshot {generation: number; targetId: string; element: HTMLElement; message: string; waiting: boolean; presentation: boolean; retry?: boolean}
 export interface WaitOptions {signal?: AbortSignal; timeoutMs?: number; presentation?: boolean}
 interface Session {snapshot: GuideSnapshot; action?: GuideAction; settle?: (result: GuideResult) => void; cleanup: Array<() => void>}
+// A copy exercise also names the sprite as displayed in the localized lesson.
+const validEvent = (target: string, value: unknown) => validId(value) ||
+    (target === 'code.layout' && typeof value === 'string' && value.length <= 128 &&
+        /^copy\.[\p{L}\p{N}-]+(?:\.[a-zA-Z0-9-]+){2,}$/u.test(value));
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-z][a-zA-Z0-9.-]{0,127}$/.test(value);
 
 /** A project names registered targets; it never supplies selectors or markup. */
@@ -153,7 +157,7 @@ export class Guide {
     showAndWait(id: string, message: string, action: GuideAction, options: WaitOptions = {}): Promise<GuideResult> {
         const prepared = this.prepare(id, message);
         if (!('element' in prepared)) return Promise.resolve(prepared);
-        if (!action || (action.kind !== 'click' && (action.kind !== 'event' || !validId(action.event) ||
+        if (!action || (action.kind !== 'click' && (action.kind !== 'event' || !validEvent(id, action.event) ||
             (!this.targets.get(id)?.events?.includes(action.event) && !this.targets.get(id)?.accepts?.(action.event)))) ||
             (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) ||
                 options.timeoutMs < 0 || options.timeoutMs > 3600000))) {

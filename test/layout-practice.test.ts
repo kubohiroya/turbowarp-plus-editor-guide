@@ -74,3 +74,46 @@ test('move requires a common displacement and restore checks both original posit
     points.get('cloned')!.x -= 30;
     assert.equal((await restored).status, 'completed');
 });
+
+test('advanced exercises require the exact operation, sprite and script set', async t => {
+    const {guide, wait, send} = exercise(t);
+    for (const invalid of ['escape', 'copy.練習相手.key', 'copy.a.b.b', 'copy.a!.b.c',
+        'jumpAcross.send', 'unpinAll.key', 'unpinAll.key.key']) {
+        assert.equal((await wait(invalid)).status, 'unavailable');
+    }
+    const clear = wait('escape.key');
+    send('clear');
+    send('escape', 'cloned');
+    assert.ok(guide.snapshot()?.retry);
+    send('escape', 'key');
+    assert.equal((await clear).status, 'completed');
+
+    const copy = wait('copy.練習相手.cloned.receiver');
+    send('copy', '別の星', 'receiver', 'cloned');
+    send('copy', '練習相手', 'cloned');
+    assert.ok(guide.snapshot()?.retry);
+    send('copy', '練習相手', 'receiver', 'cloned');
+    assert.equal((await copy).status, 'completed');
+
+    const release = wait('unpinAll.key.def');
+    send('unpin', 'key');
+    send('unpinAll', 'def');
+    send('unpinAll', 'key', 'def', 'receiver');
+    assert.ok(guide.snapshot()?.retry);
+    send('unpinAll', 'def', 'key');
+    assert.equal((await release).status, 'completed');
+});
+
+test('only arrival from the named source at a different sprite can finish a cross-sprite jump', async t => {
+    const {guide, pane, send, setTarget, wait} = exercise(t);
+    const pending = wait('jumpAcross.send.partner');
+    send('jumpAcross', 'send', 'partner');
+    assert.ok(guide.snapshot()?.retry);
+    setTarget('other');
+    send('jump', 'send', 'partner');
+    send('jumpAcross', 'send', 'receiver');
+    assert.ok(guide.snapshot());
+    send('jumpAcross', 'send', 'partner');
+    assert.equal((await pending).status, 'completed');
+    assert.ok(!pane.hasAttribute('data-tw-layout-practice'));
+});
