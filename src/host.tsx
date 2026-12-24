@@ -12,6 +12,7 @@ import {registerTutorialHelp} from './tutorial-help.js';
 import {registerTutorialPoint} from './tutorial-point.js';
 import type {PointWorkspace} from './point.js';
 import {loadLessonManifest} from './lesson-manifest.js';
+import {inspectorTarget} from './inspector-practice.js';
 import {layoutTarget} from './layout-practice.js';
 import {editorTargets} from './targets.js';
 export {editorTargets};
@@ -113,7 +114,7 @@ export function GuideView({guide, locale = 'en'}: {guide: Guide; locale?: string
     const [snapshot, setSnapshot] = useState(guide.snapshot);
     useLayoutEffect(() => guide.subscribe(() => setSnapshot(guide.snapshot())), [guide]);
     useLayoutEffect(() => {
-        if (!snapshot) return;
+        if (!snapshot || snapshot.targetId === 'data.inspector') return;
         const element = snapshot.element;
         const previousOutline = element.style.outline;
         const previousOffset = element.style.outlineOffset;
@@ -133,9 +134,10 @@ export function GuideView({guide, locale = 'en'}: {guide: Guide; locale?: string
     const bounds = snapshot.element.getBoundingClientRect();
     const view = guide.document.defaultView!;
     // Keep the full workspace clickable. Escape belongs to the jump's return gesture.
-    if (snapshot.targetId === 'code.layout' && snapshot.waiting) {
-        return <aside data-layout-practice="" aria-live="polite" style={{position: 'fixed', zIndex: 2147483000,
-            right: 14, bottom: 56, width: 'min(410px, 90vw)', boxSizing: 'border-box', padding: '12px 16px',
+    const inspector = snapshot.targetId === 'data.inspector';
+    if ((inspector || snapshot.targetId === 'code.layout') && snapshot.waiting) {
+        return <aside data-layout-practice={inspector ? undefined : ''} data-inspector-practice={inspector ? '' : undefined} aria-live="polite" style={{position: 'fixed', zIndex: 2147483000,
+            ...(inspector ? {left: 14} : {right: 14}), bottom: 56, width: 'min(410px, 90vw)', boxSizing: 'border-box', padding: '12px 16px',
             borderRadius: 12, background: '#172d50', color: '#fff', font: '15px/1.6 system-ui',
             boxShadow: '0 3px 14px #0003', pointerEvents: 'none'}}>
             <button type="button" aria-label={ja ? '練習を終了' : 'End practice'} style={{float: 'right',
@@ -227,7 +229,7 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
     };
     try {
         for (const target of targets || editorTargets(document, () => currentWorkspace())) disposals.push(guide.register(target));
-        if (!targets) disposals.push(guide.register(layoutTarget(() => currentWorkspace(),
+        if (!targets) disposals.push(guide.register(inspectorTarget(document)), guide.register(layoutTarget(() => currentWorkspace(),
             () => (vm.getEditingTarget?.() || vm.editingTarget)?.id)));
         ReactDOM.render(<GuideView guide={guide} locale={locale} />, container);
     } catch (error) {
