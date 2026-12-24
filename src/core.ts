@@ -7,8 +7,10 @@ export interface GuideTarget {
     label: string;
     resolve(): Element | readonly Element[] | null;
     events?: readonly string[];
+    accepts?(event: string): boolean;
+    observe?(element: HTMLElement, event: string, complete: () => void, retry: () => void): (() => void) | undefined;
 }
-export interface GuideSnapshot {generation: number; targetId: string; element: HTMLElement; message: string; waiting: boolean; presentation: boolean}
+export interface GuideSnapshot {generation: number; targetId: string; element: HTMLElement; message: string; waiting: boolean; presentation: boolean; retry?: boolean}
 export interface WaitOptions {signal?: AbortSignal; timeoutMs?: number; presentation?: boolean}
 interface Session {snapshot: GuideSnapshot; action?: GuideAction; settle?: (result: GuideResult) => void; cleanup: Array<() => void>}
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-z][a-zA-Z0-9.-]{0,127}$/.test(value);
@@ -118,6 +120,18 @@ export class Guide {
             element.addEventListener('click', click, true);
             session.cleanup.push(() => element.removeEventListener('click', click, true));
         }
+        const target = this.targets.get(id);
+        if (action?.kind === 'event' && target?.observe) {
+            const stop = target.observe(element, action.event, () => {
+                if (this.session === session) this.notify(id, action.event);
+            }, () => {
+                if (this.session !== session || session.snapshot.retry) return;
+                session.snapshot = {...session.snapshot, retry: true};
+                this.emit();
+            });
+            if (!stop) {this.finish('unavailable', 'missing-prerequisite'); return;}
+            session.cleanup.push(stop);
+        }
         if (options.timeoutMs) {
             const timer = setTimeout(() => {if (this.session === session) this.finish('timeout', 'timeout');}, options.timeoutMs);
             session.cleanup.push(() => clearTimeout(timer));
@@ -140,7 +154,7 @@ export class Guide {
         const prepared = this.prepare(id, message);
         if (!('element' in prepared)) return Promise.resolve(prepared);
         if (!action || (action.kind !== 'click' && (action.kind !== 'event' || !validId(action.event) ||
-            !this.targets.get(id)?.events?.includes(action.event))) ||
+            (!this.targets.get(id)?.events?.includes(action.event) && !this.targets.get(id)?.accepts?.(action.event)))) ||
             (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) ||
                 options.timeoutMs < 0 || options.timeoutMs > 3600000))) {
             return Promise.resolve(this.record('unavailable', id, 'unsupported-action'));
