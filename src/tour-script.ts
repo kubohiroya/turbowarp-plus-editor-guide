@@ -55,13 +55,13 @@ const aliases: Record<string, string> = {
     実行画面: 'editor.runView', run: 'editor.runView', 開き方: 'editor.runMenu', places: 'editor.runMenu',
     ミニマップ: 'code.minimap', minimap: 'code.minimap', 関係図: 'panel.calls', calls: 'panel.calls', 変数一覧: 'panel.variables', variables: 'panel.variables',
     写した: 'tour.copied', copied: 'tour.copied', 変数パネル: 'variables.panel', watch: 'variables.panel', 旗: 'editor.greenFlag', flag: 'editor.greenFlag',
-    ステージ: 'editor.stage', stage: 'editor.stage', スプライト: 'sprite.list', sprites: 'sprite.list', コード: 'code.workspace', code: 'code.workspace',
+    ステージ: 'editor.stage', stage: 'editor.stage', スプライト: 'sprite.list', sprites: 'sprite.list', ピン: 'sprite.pin', pin: 'sprite.pin', コード: 'code.workspace', code: 'code.workspace',
     変更前: 'diff.before', before: 'diff.before', 変更後: 'diff.after', after: 'diff.after', 追加: 'diff.added', added: 'diff.added',
     削除: 'diff.removed', removed: 'diff.removed', 変更: 'diff.updated', updated: 'diff.updated', 作品を見る: 'diff.close', project: 'diff.close'
 };
 const typable = new Set(['project.search', 'code.find']);
 const clickable = (id: string) => /^project\.searchResult\.\d+$/.test(id) || /^panel\.(code|functions|calls|costumes|sounds|variables|messages)$/.test(id) ||
-    ['editor.runView', 'editor.greenFlag', 'project.search', 'code.find', 'diff.close'].includes(id);
+    ['editor.runView', 'editor.greenFlag', 'project.search', 'code.find', 'diff.close', 'sprite.pin'].includes(id);
 
 /** `結果:2` is the second search result. Without a number it is the first. */
 function controlId(name: string): string | undefined {

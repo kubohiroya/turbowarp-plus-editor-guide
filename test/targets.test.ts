@@ -31,14 +31,14 @@ const editor = (l: Record<string, string>, split = false) => `
     <div class="editor_drawer-view-bar_x">${['sprites', 'project', 'git-history', 'agents']
         .map(view => `<button data-drawer-view="${view}"></button>`).join('')}</div>
     <div class="editor_target-list-tools_x"><button aria-label="${l.sprites}"></button></div>
-    <div class="sprite-selector_items-wrapper_x"></div>
+    <div class="sprite-selector_items-wrapper_x"></div><button aria-label="${l.pin}"></button>
     <img class="green-flag_green-flag_x"><input class="sa-find-input"><div id="workspace"></div><div class="tw-variable-panel"></div>
     <dialog open class="tw-plus-dialog twgit-comparison"><div class="twgit-block-diff-side"></div><div class="twgit-block-diff-side"></div>
         <button data-twgit-action="open"></button></dialog>`;
 const ja = {info: 'TurboWarp Plus プロジェクト情報', file: 'ファイル', edit: '編集', code: 'コード', panels: 'パネル', search: '作品全体を検索',
-    run: '実行画面を開く', layout: '編集パネルのレイアウト', variables: '変数', sprites: 'スプライトを検索'};
+    run: '実行画面を開く', layout: '編集パネルのレイアウト', variables: '変数', sprites: 'スプライトを検索', pin: 'スプライト一覧を固定表示'};
 const en = {info: 'TurboWarp Plus project information', file: 'File', edit: 'Edit', code: 'Code', panels: 'Panels', search: 'Search project',
-    run: 'Open run view', layout: 'Editor panel layout', variables: 'Variables', sprites: 'Search sprites'};
+    run: 'Open run view', layout: 'Editor panel layout', variables: 'Variables', sprites: 'Search sprites', pin: 'Pin sprite list'};
 
 function resolveAll(t: TestContext, html: string) {
     const dom = new JSDOM(html);
@@ -58,7 +58,7 @@ function resolveAll(t: TestContext, html: string) {
 for (const [locale, labels] of [['ja', ja], ['en', en]] as const) {
     test(`every editor target resolves to exactly one element (${locale})`, t => {
         const {resolved} = resolveAll(t, editor(labels));
-        assert.equal(Object.keys(resolved).length, 51);
+        assert.equal(Object.keys(resolved).length, 52);
         for (const [id, found] of Object.entries(resolved)) assert.equal(found.length, 1, id);
         assert.equal(resolved['editor.editMenu']![0]!.textContent, labels.edit);
         assert.equal(resolved['editor.codeMenu']![0]!.textContent, labels.code);

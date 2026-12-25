@@ -223,6 +223,8 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
                 return () => document.removeEventListener(type, check, true);
             });
             ui.task();
+            // The unpinned drawer stays open while it has the focus, which the press gave to its pin.
+            if (step.target === 'sprite.pin') (document.activeElement as HTMLElement | null)?.blur?.();
             return;
         }
         if (!skipping) {
@@ -246,6 +248,23 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
             }
         }
         ui.cursor('hidden');
+    };
+    /** In a movie, show the cursor pressing the sprite in the list that is on the screen. */
+    const choose = async (target: TourTarget) => {
+        const item = () => {
+            const found = shown([...document.querySelectorAll('[class*="sprite-selector_items-wrapper"] [class*="sprite-selector-item_sprite-name"]')]
+                .find(element => !target.isStage && element.textContent === target.getName?.()));
+            return (found?.closest('[class*="sprite-selector-item_sprite-selector-item"]') || found)?.getBoundingClientRect();
+        };
+        const place = item();
+        if (!place || skipping || mode === 'together' || target.id === ports.editing()) return;
+        ui.point(item);
+        ui.cursor('up', place);
+        await sleep(ui.still() ? 200 : 700);
+        ui.cursor('down', item() || place);
+        await sleep(130);
+        ui.cursor('hidden');
+        ui.point();
     };
     const wait = async <T>(look: () => T | undefined) => {
         for (const end = Date.now() + lookFor; ;) {
@@ -499,6 +518,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
             else if (step.op === 'open') {
                 const target = sprite(step.sprite);
                 if (!target) throw new Missing();
+                await choose(target);
                 await ports.select(target.id);
                 await sleep(skipping ? 100 : 400);
             } else if (step.op === 'jump') {
