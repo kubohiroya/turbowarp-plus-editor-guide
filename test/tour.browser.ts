@@ -205,3 +205,42 @@ test('the pair stays inside a narrow screen and off the place it points at', asy
     const block = await page.locator('.blocklyPath').boundingBox(), bubble = await page.locator('.bubble').boundingBox();
     assert.ok(block!.y + block!.height < bubble!.y);
 });
+
+test('a tour explains a comparison inside its modal dialog and goes on after it closes', async t => {
+    const page = await editor(t);
+    // The markup and the scrolling of the dialog a `compare_url` link opens.
+    await page.evaluate(() => {
+        const side = (name: string, block: string) => `<div class="twgit-block-diff-side" style="height:220px"><h4>${name}</h4><div class="injectionDiv">
+            <svg width="300" height="150"><g class="${block}"><path class="blocklyPath" d="M20 20h90v30h-90Z"/></g></svg></div></div>`;
+        document.body.insertAdjacentHTML('beforeend', `<dialog class="twgit-comparison" style="width:700px;height:360px;padding:0;overflow:hidden">
+            <div id="scroll" style="height:300px;overflow:auto"><div style="height:500px"></div>${side('Before', 'twgit-block-diff-removed')}${side('After', '')}</div>
+            <button data-twgit-action="open">View Project</button></dialog>`);
+        const dialog = document.querySelector('dialog')!;
+        dialog.querySelector('button')!.onclick = () => {dialog.close(); dialog.remove();};
+        dialog.showModal();
+    });
+    await play(page, `pura @before Before
+moko @removed This block is gone
+pura @after After
+click project
+pura @Star/star-score Back in the project`, {mode: 'together'});
+    await page.evaluate(() => (window as any).editing === 'star' && (document.querySelector('main')!.innerHTML =
+        '<svg width="300" height="200"><g data-id="star-score"><path class="blocklyPath" d="M20 20h90v30h-90Z"/></g></svg>'));
+    // The marker surrounds the block, which had to be scrolled into view.
+    const next = page.getByRole('button', {name: 'Next'});
+    await next.click();
+    await page.getByText('This block is gone').first().waitFor();
+    await next.waitFor();
+    const marker = (await page.locator('[data-tw-guide-point]').boundingBox())!, block = (await page.locator('.twgit-block-diff-removed path').boundingBox())!;
+    const scroll = (await page.locator('#scroll').boundingBox())!;
+    assert.ok(block.y >= scroll.y && block.y + block.height <= scroll.y + scroll.height, JSON.stringify({block, scroll}));
+    assert.ok(marker.x <= block.x && marker.x + marker.width >= block.x + block.width, JSON.stringify({marker, block}));
+    await next.click();
+    await page.getByText('Click here').waitFor();
+    await page.getByRole('button', {name: 'View Project'}).click();
+    // Removing the dialog took the tour with it. It comes back and still can be closed.
+    await page.waitForFunction(() => (window as any).events.includes('end'));
+    await page.getByRole('button', {name: 'End tour'}).click();
+    assert.equal(await page.evaluate(() => (window as any).result), 'ended');
+    assert.equal(await page.locator('[data-tw-guide-tour]').count(), 0);
+});

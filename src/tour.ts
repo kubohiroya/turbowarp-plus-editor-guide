@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import type {Guide} from './core.ts';
-import {pointBounds, type PointWorkspace} from './point.ts';
+import {changedBlock, pointBounds, type PointWorkspace} from './point.ts';
 import {parseTour, TourScriptError, type TourMode, type TourPoint, type TourProblem, type TourSource, type TourStep} from './tour-script.ts';
 import {createTourView} from './tour-view.ts';
 
@@ -106,6 +106,12 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
     const find = async (point: TourPoint) => {
         let centred = false;
         for (const end = Date.now() + lookFor; ;) {
+            // A comparison scrolls inside its dialog, where a hidden block still has a place on the screen.
+            // Bring its side to the top, clear of the pair. Blockly pans the blocks in it by itself.
+            if (typeof point === 'string' && point.startsWith('diff.')) {
+                const side = (changedBlock(document, point) || control(point))?.closest('.twgit-block-diff-side');
+                side?.scrollIntoView?.({block: 'start', inline: 'nearest'});
+            }
             const found = rect(point);
             if (found) {
                 ui.look(found);

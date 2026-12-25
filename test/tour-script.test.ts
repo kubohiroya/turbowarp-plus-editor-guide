@@ -97,3 +97,10 @@ test('a script file is read without credentials, over HTTPS', async () => {
         await assert.rejects(readTourRequest(page + '?tour_url=' + encodeURIComponent(url))!.read(() => assert.fail('no request')));
     }
 });
+
+test('a script names the places of a comparison in both languages and may only close it', () => {
+    const ja = parseTour('プラ @変更前 a\nプラ @変更後 b\nモコ @追加 c\nモコ @削除 d\nモコ @変更 e\nクリック 作品を見る');
+    assert.deepEqual(ja, parseTour('pura @before a\npura @after b\nmoko @added c\nmoko @removed d\nmoko @updated e\nclick project'));
+    assert.deepEqual(ja.at(-1), {op: 'click', target: 'diff.close'});
+    for (const place of ['変更前', '変更後', '追加', '削除', '変更']) assert.throws(() => parseTour('クリック ' + place), {problem: 'operation'}, place);
+});

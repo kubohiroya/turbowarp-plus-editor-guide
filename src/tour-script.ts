@@ -30,11 +30,13 @@ const commands: Record<string, 'pura' | 'moko' | 'type' | 'click' | 'open' | 'wa
 const aliases: Record<string, string> = {
     検索: 'project.search', search: 'project.search', 結果: 'project.searchResult', result: 'project.searchResult',
     実行画面: 'editor.runView', run: 'editor.runView', 旗: 'editor.greenFlag', flag: 'editor.greenFlag',
-    ステージ: 'editor.stage', stage: 'editor.stage', スプライト: 'sprite.list', sprites: 'sprite.list', コード: 'code.workspace', code: 'code.workspace'
+    ステージ: 'editor.stage', stage: 'editor.stage', スプライト: 'sprite.list', sprites: 'sprite.list', コード: 'code.workspace', code: 'code.workspace',
+    変更前: 'diff.before', before: 'diff.before', 変更後: 'diff.after', after: 'diff.after', 追加: 'diff.added', added: 'diff.added',
+    削除: 'diff.removed', removed: 'diff.removed', 変更: 'diff.updated', updated: 'diff.updated', 作品を見る: 'diff.close', project: 'diff.close'
 };
 const typable = new Set(['project.search', 'code.find']);
 const clickable = (id: string) => /^project\.searchResult\.\d+$/.test(id) || /^panel\.(code|functions|calls|costumes|sounds|variables|messages)$/.test(id) ||
-    ['editor.runView', 'editor.greenFlag', 'project.search', 'code.find'].includes(id);
+    ['editor.runView', 'editor.greenFlag', 'project.search', 'code.find', 'diff.close'].includes(id);
 
 /** `結果:2` is the second search result. Without a number it is the first. */
 function controlId(name: string): string | undefined {

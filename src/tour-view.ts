@@ -84,6 +84,13 @@ export function createTourView(document: Document, locale: string, onClose: () =
     const marker = root.querySelector<HTMLElement>('[data-tw-guide-point]')!;
     marker.hidden = true;
     document.body.appendChild(host);
+    // A modal dialog makes the rest of the page inert, so the buttons work only inside it. Closing it may remove the host too.
+    const settle = () => {
+        const home = [...document.querySelectorAll('dialog[open]')].filter(dialog => dialog.matches(':modal')).pop() || document.body;
+        if (host.parentNode === home) return;
+        home.appendChild(host);
+        raise();
+    };
     // The search results open in the top layer. Join them there, and go back on top of each new one.
     const raise = (event?: Event) => {
         if (!host.showPopover || (event && (event.target === host || (event as ToggleEvent).newState !== 'open'))) return;
@@ -98,6 +105,7 @@ export function createTourView(document: Document, locale: string, onClose: () =
     let area = {left: 0, top: 0, width: view.innerWidth, height: view.innerHeight};
     let request = 0;
     const draw = () => {
+        settle();
         // On a phone the editor is wider than the screen. Keep the pair in the part being looked at.
         const visual = view.visualViewport;
         area = visual ? {left: visual.offsetLeft, top: visual.offsetTop, width: visual.width, height: visual.height} : area;
