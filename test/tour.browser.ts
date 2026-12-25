@@ -377,3 +377,37 @@ test('a movie shows the minimap, drags its frame and hides it again', async t =>
     assert.deepEqual(await value(page, 'drag'), [['pointerdown', 210, 380, 'visible'], ['pointerup', 275, 455, 'visible']]);
     assert.equal(await page.locator('.tw-workspace-overview').evaluate(map => getComputedStyle(map).visibility), 'hidden');
 });
+
+test('a tour picks a sprite in the list and unpins its drawer', async t => {
+    for (const mode of ['movie', 'together'] as const) {
+        const page = await editor(t);
+        // As in the editor, the unpinned drawer closes once neither the pointer nor the focus is in it.
+        await page.evaluate(() => {
+            document.body.insertAdjacentHTML('beforeend', `<div id="drawer" style="position:absolute;top:120px;left:400px;width:120px"><button aria-label="Pin sprite list">pin</button>
+                <div class="sprite-selector_items-wrapper_x"><div class="sprite-selector-item_sprite-selector-item_x"><div class="sprite-selector-item_sprite-name_x">Star</div></div></div></div>`);
+            const drawer = document.getElementById('drawer')!, pin = drawer.querySelector('button')!;
+            let pinned = true;
+            const update = () => {drawer.hidden = !pinned && !drawer.matches(':hover') && !drawer.contains(document.activeElement);};
+            pin.onclick = () => {pinned = !pinned; update();};
+            drawer.addEventListener('pointerleave', update); drawer.addEventListener('focusout', () => setTimeout(update));
+            (window as any).editing = 'stage'; (window as any).aimed = false;
+            const item = drawer.querySelector('.sprite-selector-item_sprite-selector-item_x')!, sprite = item.getBoundingClientRect();
+            const watch = () => {
+                const mark = document.querySelector('[data-tw-guide-tour]')?.shadowRoot?.querySelector('[data-tw-guide-point]')?.getBoundingClientRect();
+                if (mark?.width && Math.abs(mark.y + mark.height / 2 - sprite.y - sprite.height / 2) < 2) (window as any).aimed = true;
+                requestAnimationFrame(watch);
+            };
+            watch();
+        });
+        await play(page, 'open Star\nclick pin', {mode});
+        if (mode === 'together') {
+            await page.getByText('Click here').waitFor();
+            await page.getByRole('button', {name: 'Pin sprite list'}).click();
+            await page.mouse.move(800, 600);
+        }
+        await page.waitForFunction(() => (window as any).events.includes('end'));
+        assert.equal(await value(page, 'editing'), 'star');
+        assert.equal(await value(page, 'aimed'), mode === 'movie');
+        await page.waitForFunction(() => document.getElementById('drawer')!.hidden);
+    }
+});
