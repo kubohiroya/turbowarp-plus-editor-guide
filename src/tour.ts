@@ -223,29 +223,31 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         if (mode === 'together' && !skipping) {
             const touch = document.defaultView!.matchMedia?.('(pointer: coarse)').matches;
             const open = ja ? (touch ? 'ここを長押ししてみよう' : 'ここを右クリックしてみよう') : touch ? 'Press and hold here' : 'Right-click here';
-            for (let done = false; !done;) {
-                ui.point(() => rect(step));
-                ui.task(open);
-                while (!jumpItem(document)) await sleep(60);
-                ui.point(() => jumpItem(document)?.getBoundingClientRect());
-                ui.task(ja ? 'ここをクリックしてみよう' : 'Click here');
-                // The menu closes for any choice, so only a press on the item counts. Otherwise start over.
-                done = await until<boolean>(finish => {
-                    const check = (event: Event) => {
-                        const item = jumpItem(document);
-                        if (!event.isTrusted || !item) return;
-                        if (event.type === 'keydown' ? (event as KeyboardEvent).key === 'Enter' && item.matches('.goog-menuitem-highlight') :
-                            !(event as MouseEvent).button && event.composedPath().includes(item)) finish(true);
-                    };
-                    const gone = setInterval(() => {if (!jumpItem(document)) finish(false);}, 200);
-                    for (const type of ['mouseup', 'pointerup', 'keydown']) document.addEventListener(type, check, true);
-                    return () => {
-                        clearInterval(gone);
-                        for (const type of ['mouseup', 'pointerup', 'keydown']) document.removeEventListener(type, check, true);
-                    };
-                });
-            }
-            ui.point(); ui.task();
+            // The menu closes for any choice, so only a press on the item counts. Otherwise point to the block again.
+            await until<void>(done => {
+                let shown: boolean | undefined;
+                const show = () => {
+                    const item = !!jumpItem(document);
+                    if (item === shown) return;
+                    shown = item;
+                    ui.point(item ? () => jumpItem(document)?.getBoundingClientRect() : () => rect(step));
+                    ui.task(!item ? open : ja ? 'ここをクリックしてみよう' : 'Click here');
+                };
+                const check = (event: Event) => {
+                    const item = jumpItem(document);
+                    if (!event.isTrusted || !item) return;
+                    if (event.type === 'keydown' ? (event as KeyboardEvent).key === 'Enter' && item.matches('.goog-menuitem-highlight') :
+                        !(event as MouseEvent).button && event.composedPath().includes(item)) done();
+                };
+                show();
+                const timer = setInterval(show, 60), types = ['mouseup', 'pointerup', 'keydown'];
+                for (const type of types) document.addEventListener(type, check, true);
+                return () => {
+                    clearInterval(timer);
+                    for (const type of types) document.removeEventListener(type, check, true);
+                };
+            });
+            ui.point(); ui.task(); ui.hush();
             return;
         }
         if (!skipping) {
@@ -266,9 +268,8 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
             ui.cursor('down', item.getBoundingClientRect());
             await sleep(130);
         }
-        ui.point();
+        ui.point(); ui.cursor('hidden'); ui.hush();
         press(item);
-        ui.cursor('hidden');
     };
     const ready = async () => {
         const waits: Promise<unknown>[] = [];
@@ -308,8 +309,8 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
                 await sleep(skipping ? 100 : 400);
             } else if (step.op === 'jump') {
                 await jump(step);
-                // The view flies to the destination.
-                await sleep(skipping ? 100 : 700);
+                // The view flies along the arrow to the destination.
+                await sleep(skipping ? 100 : 1100);
             } else {
                 await operate(step);
                 await sleep(skipping ? 100 : 450);

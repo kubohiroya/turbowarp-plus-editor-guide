@@ -289,8 +289,10 @@ test('the reader opens the menu and jumps, and may try again', async t => {
     // Closing the menu asks for it again.
     await page.evaluate(() => document.querySelector('.blocklyContextMenu')!.remove());
     await hint.waitFor();
+    // A quick reader chooses before the tour has looked at the menu.
     await block.click({button: 'right', position: {x: 8, y: 15}});
-    await page.getByRole('menuitem', {name: 'Jump to function definition'}).click();
+    const place = (await page.getByRole('menuitem', {name: 'Jump to function definition'}).boundingBox())!;
+    await page.mouse.click(place.x + 5, place.y + 5);
     await page.getByText('Defined here').first().waitFor();
     assert.deepEqual(await value(page, 'chosen'), ['Jump to function definition']);
 });
