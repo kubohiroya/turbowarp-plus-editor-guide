@@ -62,6 +62,11 @@ export function editorTargets(document: Document, getWorkspace: () => WorkspaceD
         // Results are numbered because a guide target must be exactly one element.
         ...Array.from({length: 9}, (_, index) => ({id: 'project.searchResult.' + (index + 1),
             label: `検索結果 ${index + 1} / Search result ${index + 1}`, resolve: () => all('.tw-project-search__option').slice(index, index + 1)})),
+        // The comparison a link opens with `compare_url`. point.ts finds the changed blocks in it, which are SVG.
+        ...([['before', '変更前のブロック / Blocks before', 0], ['after', '変更後のブロック / Blocks after', 1]] as const).map(([side, label, index]) =>
+            ({id: 'diff.' + side, label, resolve: () => all('dialog.twgit-comparison[open] .twgit-block-diff-side').slice(index, index + 1)})),
+        {id: 'diff.close', label: '作品を見る / View project',
+            resolve: () => all('dialog.twgit-comparison[open] button[data-twgit-action="open"]')},
         {id: 'panel.layout', label: '編集パネルのレイアウト / Editor panel layout',
             resolve: inPanel('button.tw-plus-sprite-layout-menu-trigger')},
         ...([['code', '自由配置 / Free layout'], ['functions', 'ハット・関数一覧 / Hats and functions'],

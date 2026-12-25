@@ -24,6 +24,12 @@ export function isGuidePoint(point: unknown): point is GuidePoint {
         Object.keys(point).every(k => k === 'block' || k === 'input');
 }
 
+/** The first block a comparison marks with this kind of change. */
+export const changedBlock = (document: Document, point: string) => {
+    const [, kind] = /^diff\.(added|removed|updated)$/.exec(point) || [];
+    return kind && document.querySelector(`dialog.twgit-comparison[open] .twgit-block-diff-${kind} > path.blocklyPath`) || undefined;
+};
+
 export function pointBounds(guide: Guide, binding: PointBinding, workspace?: PointWorkspace, editing?: string) {
     const {point, practiceId, prefix = ''} = binding;
     const doc = guide.document;
@@ -39,6 +45,9 @@ export function pointBounds(guide: Guide, binding: PointBinding, workspace?: Poi
         // The lesson first asks the learner to hover over the workspace to reveal zoom.
         target = view.getComputedStyle(controls[0]!).visibility === 'visible' ? controls[0] : pane;
         clip = pane.getBoundingClientRect();
+    } else if (typeof point === 'string' && changedBlock(doc, point)) {
+        target = changedBlock(doc, point);
+        clip = target?.closest('.injectionDiv')?.getBoundingClientRect();
     } else if (typeof point === 'string') {
         const resolved = guide.resolveTarget(point);
         if ('element' in resolved) target = resolved.element;
