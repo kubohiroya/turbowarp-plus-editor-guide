@@ -45,6 +45,24 @@ const value = (page: Awaited<ReturnType<typeof editor>>, name: string) => page.e
 const play = (page: Awaited<ReturnType<typeof editor>>, text: string, options = {}) =>
     page.evaluate(([source, chosen]) => (window as any).play(source, chosen), [text, options] as const);
 
+test('a listener can hold the tour until it is ready', async t => {
+    const page = await editor(t);
+    await page.evaluate(() => document.addEventListener('tw-plus-tour-ready', event =>
+        (event as CustomEvent).detail.wait(new Promise((_, reject) => {(window as any).release = reject;})), {once: true}));
+    await play(page, 'pura Hello');
+    await page.waitForTimeout(200);
+    assert.deepEqual(await value(page, 'events'), []);
+    // Even a preparation that fails lets the reader see the tour.
+    await page.evaluate(() => (window as any).release(new Error('not ready')));
+    await page.waitForFunction(() => (window as any).events.includes('end'));
+    // Closing a tour that is still waiting ends it.
+    await page.evaluate(() => {(window as any).events = []; (window as any).result = undefined;
+        document.addEventListener('tw-plus-tour-ready', event => (event as CustomEvent).detail.wait(new Promise(() => {})), {once: true});});
+    await play(page, 'pura Hello');
+    await page.evaluate(() => (window as any).tour.close());
+    await page.waitForFunction(() => (window as any).result === 'stopped');
+});
+
 test('a movie operates the editor, reports its marks and offers a try', async t => {
     const page = await editor(t);
     await play(page, script);

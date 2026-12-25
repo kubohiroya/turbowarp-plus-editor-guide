@@ -20,6 +20,8 @@ export interface TourOptions {mode?: TourMode; from?: string;
     onTry?: () => void}
 /** Listeners such as a recorder follow `tw-plus-tour` events on the document. */
 export type TourEvent = {type: 'start' | 'end' | 'stop' | 'error'} | {type: 'step'; index: number} | {type: 'mark'; name: string};
+/** Before the start, `tw-plus-tour-ready` lets a listener hold the tour until its own preparation is done. */
+export interface TourReady {wait(until: Promise<unknown>): void}
 export type TourResult = 'ended' | 'stopped' | 'failed';
 export interface TourHandle {finished: Promise<TourResult>; close(): void}
 
@@ -182,7 +184,15 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         }
         ui.cursor('hidden');
     };
+    const ready = async () => {
+        const waits: Promise<unknown>[] = [];
+        const detail: TourReady = {wait: promise => {waits.push(promise);}};
+        document.dispatchEvent(new (document.defaultView!.CustomEvent)('tw-plus-tour-ready', {detail}));
+        // A failed preparation must not keep the reader from the tour.
+        if (waits.length) await until<void>(done => {void Promise.allSettled(waits).then(() => done()); return () => {};});
+    };
     const run = async (): Promise<TourResult> => {
+        await ready();
         if (outside) {
             const script = outside.script || (ja ? 'リンクに直接書かれたもの' : 'written in the link'), project = outside.project || (ja ? '指定なし' : 'not named');
             ui.warn(ja ? '公式ではない案内です' : 'This is not an official tour', ja ? [
