@@ -59,6 +59,9 @@ export function editorTargets(document: Document, getWorkspace: () => WorkspaceD
             resolve: () => all('button[data-drawer-view="agents"]')},
         {id: 'project.search', label: '作品全体からのキーワード検索 / Project-wide keyword search',
             resolve: () => all('input[aria-label="作品全体を検索"], input[aria-label="Search project"]')},
+        // Results are numbered because a guide target must be exactly one element.
+        ...Array.from({length: 9}, (_, index) => ({id: 'project.searchResult.' + (index + 1),
+            label: `検索結果 ${index + 1} / Search result ${index + 1}`, resolve: () => all('.tw-project-search__option').slice(index, index + 1)})),
         {id: 'panel.layout', label: '編集パネルのレイアウト / Editor panel layout',
             resolve: inPanel('button.tw-plus-sprite-layout-menu-trigger')},
         ...([['code', '自由配置 / Free layout'], ['functions', 'ハット・関数一覧 / Hats and functions'],

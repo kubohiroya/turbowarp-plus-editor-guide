@@ -58,6 +58,48 @@ Run `npm run typecheck`, `npm test`, `npm run build` and `npm run test:browser` 
 
 To roll back, revert the Editor's Guide wiring and dependency. Projects and lesson data are not deleted.
 
+## Play a short script over a project
+
+In a tour, Pura and Moko talk and operate the editor over the project that is open. Put a script with one action per line in a link, and it plays for whoever opens the link. No sprite or variable is added to the project.
+
+```text
+moko One star, but two points!
+pura @search Let's search the whole project for "Score"
+type search Score
+click result
+mark found
+pura @Stage/stage-score Found it! This block adds one more point
+```
+
+| Line | Action |
+| --- | --- |
+| `pura [@place] text`, `moko [@place] text` | Speak. With `@place`, point at it with an arrow and a frame. |
+| `type place text` | Fill in a search field. |
+| `click place` | Click. |
+| `open sprite name` | Select a sprite, or the stage with `open Stage`. |
+| `wait seconds` | Wait for up to 60 seconds. |
+| `mark name` | A place to start from, or to cut a recording at. |
+| `# note` | Ignored. |
+
+A place is `search`, `result` (`result:2` for the second one), `run`, `flag`, `stage`, `sprites` or `code`, or the logical name of a standard target such as `panel.functions`. Name a block with `sprite name/block id`, and quote it if it has a space: `@"Star 2/id"`. The Japanese README lists the Japanese words for the same script.
+
+Add these to the editor's URL:
+
+| Parameter | Meaning |
+| --- | --- |
+| `tour_url` | A text file with the script. A relative path starts from the editor's page. |
+| `tour` | The compressed script itself, made with `tourLink({editor, project, script})`. It takes precedence over `tour_url`. |
+| `tour_mode=together` | The reader does the typing and clicking. Otherwise everything plays by itself. |
+| `tour_from=mark name` | Do the operations before the mark at once, without the conversation, and start there. |
+
+`tour_from` rebuilds the state of the editor that the script's own operations produce. It does not restore random results or the middle of a running project. When a movie ends, "Try it yourself" reopens the same tour with `tour_mode=together`. "End tour" stops it at any time, and so does loading another project.
+
+Anyone can write a link, so a script is only data. A script with a mistake is refused, with the line number, before anything plays. It can type only in the search fields, and click only search results, the run view, the green flag, the editor panel's sections and the search fields. It cannot operate menus, accounts, Git or AI agents. Clicking the green flag runs the project.
+
+Other features, such as a recorder, can follow the `tw-plus-tour` event on `document`. `detail.type` is `start`, `step`, `mark` (with its `name`), `end`, `stop` or `error`.
+
+The pictures of Pura and Moko come from the official course site. Their names are shown when the pictures cannot be loaded.
+
 ## Connection and API
 
 Call `installGuideExtension(vm)` before loading a project and `attachEditorGuide({vm, document, locale, getBlockly})` when the workspace is connected. Call the returned `dispose()` when the VM is swapped or the workspace is destroyed. Separating registration from display lets a saved project that contains Guide blocks be loaded initially.

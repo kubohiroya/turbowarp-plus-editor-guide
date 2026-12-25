@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: MPL-2.0
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {packTour, parseTour, readTourRequest, tourLink, TourScriptError, unpackTour} from '../src/tour-script.ts';
+
+const page = 'https://example.org/editor.html';
+const script = `# 犯人さがし
+モコ 星は1つなのに、2点も増えた！
+プラ @検索 「スコア」を作品全体から探そう
+入力 検索 スコア
+クリック 結果:2
+印 発見
+プラ @ステージ/stage-score 犯人はここ！
+開く ほし 2
+モコ @"ほし 2/a)b" うん
+待つ 1.5`;
+
+test('a script reads as steps, in Japanese or English', () => {
+    assert.deepEqual(parseTour(script), [
+        {op: 'say', actor: 'moko', text: '星は1つなのに、2点も増えた！'},
+        {op: 'say', actor: 'pura', text: '「スコア」を作品全体から探そう', point: 'project.search'},
+        {op: 'type', target: 'project.search', text: 'スコア'},
+        {op: 'click', target: 'project.searchResult.2'},
+        {op: 'mark', name: '発見'},
+        {op: 'say', actor: 'pura', text: '犯人はここ！', point: {sprite: 'ステージ', block: 'stage-score'}},
+        {op: 'open', sprite: 'ほし 2'},
+        {op: 'say', actor: 'moko', text: 'うん', point: {sprite: 'ほし 2', block: 'a)b'}},
+        {op: 'wait', seconds: 1.5}
+    ]);
+    assert.deepEqual(parseTour('moko @panel.functions Look\r\ntype search Score\nclick result'), [
+        {op: 'say', actor: 'moko', text: 'Look', point: 'panel.functions'},
+        {op: 'type', target: 'project.search', text: 'Score'},
+        {op: 'click', target: 'project.searchResult.1'}
+    ]);
+});
+
+test('a mistake names its line before anything plays', () => {
+    for (const [line, problem] of [['飛ぶ 検索', 'command'], ['constructor a', 'command'], ['プラ', 'text'], ['プラ @検索', 'text'],
+        ['プラ @<img> a', 'target'], ['入力 検索', 'text'], ['待つ 61', 'seconds'], ['待つ 0', 'seconds'], ['待つ 1e1', 'seconds'],
+        ['印', 'mark'], ['印 a\n印 a', 'mark'], ['クリック', 'target'], ['クリック 結果:0', 'target']] as const) {
+        assert.throws(() => parseTour('モコ やあ\n' + line), error => error instanceof TourScriptError &&
+            error.problem === problem && error.line === line.split('\n').length + 1, line);
+    }
+    assert.throws(() => parseTour('# \n印 a'), {problem: 'empty'});
+    assert.throws(() => parseTour('待つ 1\n'.repeat(101)), {problem: 'too-long'});
+});
+
+test('a link cannot operate accounts, menus, Git, agents or arbitrary elements', () => {
+    for (const target of ['editor.account', 'editor.pair', 'editor.fileMenu', 'drawer.gitHistory', 'drawer.agents',
+        'drawer.projectFolder', 'editor.projectTitle', 'code.workspace', 'project.searchResult']) {
+        if (target !== 'project.searchResult') assert.throws(() => parseTour('クリック ' + target), {problem: 'operation'}, target);
+        assert.throws(() => parseTour('入力 ' + target + ' a'), {problem: 'operation'}, target);
+    }
+    assert.throws(() => parseTour('クリック .button'), {problem: 'target'});
+});
+
+test('a script survives a link and an expanding one is refused', async () => {
+    const link = new URL(await tourLink({editor: page, project: 'samples/a.sb3', script, lang: 'ja', mode: 'together', from: '発見'}));
+    assert.match(link.searchParams.get('tour')!, /^[\w-]+$/);
+    assert.equal(link.searchParams.get('project_url'), 'https://example.org/samples/a.sb3');
+    const request = readTourRequest(link.href)!;
+    assert.deepEqual([request.mode, request.from], ['together', '発見']);
+    assert.equal(await request.read(() => assert.fail('no request')), script);
+    await assert.rejects(tourLink({editor: page, project: 'a.sb3', script, from: 'ない'}), {problem: 'mark'});
+    await assert.rejects(packTour('x'), {problem: 'command'});
+    const bomb = await new Response(new Blob(['a'.repeat(5_000_000)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+    await assert.rejects(unpackTour(Buffer.from(bomb).toString('base64url')), {problem: 'too-long'});
+    await assert.rejects(unpackTour('!!'));
+});
+
+test('a script file is read without credentials, over HTTPS', async () => {
+    assert.equal(readTourRequest(page + '?project_url=a'), undefined);
+    const seen: unknown[] = [];
+    const reply = (async (url: string, init: RequestInit) => {seen.push([url, init.credentials]); return new Response('モコ やあ');}) as typeof fetch;
+    assert.equal(await readTourRequest(page + '?tour_url=tours/a.txt')!.read(reply), 'モコ やあ');
+    assert.deepEqual(seen, [['https://example.org/tours/a.txt', 'omit']]);
+    for (const url of ['http://other.example/a.txt', 'https://a:b@example.org/a.txt', 'data:text/plain,a']) {
+        await assert.rejects(readTourRequest(page + '?tour_url=' + encodeURIComponent(url))!.read(() => assert.fail('no request')));
+    }
+});

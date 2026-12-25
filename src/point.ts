@@ -13,6 +13,7 @@ interface BlockPort {
 export interface PointWorkspace {
     getBlockById?(id: string): BlockPort | null;
     getInjectionDiv?(): HTMLElement;
+    centerOnBlock?(id: string): void;
 }
 
 export function isGuidePoint(point: unknown): point is GuidePoint {
