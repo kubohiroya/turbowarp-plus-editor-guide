@@ -164,3 +164,37 @@ test('deleting two scripts requires both to disappear and undo restores both ori
     points.get('cloned')!.y = 80;
     assert.equal((await undo).status, 'completed');
 });
+
+test('locking or unlocking the wrong script cannot pass a lock exercise', async t => {
+    const {guide, pane, wait, send} = exercise(t);
+    for (const invalid of ['lock', 'unlock.key.cloned', 'deleteBlocked.key', 'deleteBlocked.key.key']) {
+        assert.equal(layoutRequest(invalid), undefined);
+    }
+    for (const action of ['lock', 'unlock']) {
+        const pending = wait(action + '.key');
+        send(action, 'cloned');
+        send(action === 'lock' ? 'unlock' : 'lock', 'key');
+        assert.ok(guide.snapshot()?.retry);
+        send(action, 'key');
+        assert.equal((await pending).status, 'completed');
+        assert.ok(!pane.hasAttribute('data-tw-layout-practice'));
+    }
+});
+
+test('a dismissed deletion warning requires the exact restored stacks and their original positions', async t => {
+    const {guide, pane, points, wait, send} = exercise(t);
+    const pending = wait('deleteBlocked.key.cloned');
+    send('delete', 'key', 'cloned');
+    send('deleteBlocked', 'key', 'other');
+    assert.ok(guide.snapshot()?.retry);
+    points.delete('key');
+    send('deleteBlocked', 'key', 'cloned');
+    assert.ok(guide.snapshot());
+    points.set('key', {x: 20, y: 0});
+    send('deleteBlocked', 'key', 'cloned');
+    assert.ok(guide.snapshot());
+    points.get('key')!.x = 10;
+    send('deleteBlocked', 'cloned', 'key');
+    assert.equal((await pending).status, 'completed');
+    assert.ok(!pane.hasAttribute('data-tw-layout-practice'));
+});
