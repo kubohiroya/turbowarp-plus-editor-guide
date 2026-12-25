@@ -2,7 +2,8 @@
 /**
  * A tour is a short script, one action per line, that Pura and Moko play over the open project.
  * Anyone can write a link, so a script is data only: it names registered controls, and may operate
- * only the few below, none of which edits the project, signs in or sends anything.
+ * only the few below, none of which signs in or sends anything. `copy` and `check` change the open project,
+ * so they play only when this site serves both the script and the project.
  */
 export type TourPoint = string | {sprite: string; block: string};
 export type TourStep =
@@ -10,10 +11,20 @@ export type TourStep =
     | {op: 'type'; target: string; text: string}
     | {op: 'click'; target: string}
     | {op: 'jump'; sprite: string; block: string}
+    /** Click a script or function in the graph of calls. */
+    | {op: 'node'; sprite: string; block: string}
+    /** Drag the frame of the minimap to a block. */
+    | {op: 'map'; sprite: string; block: string}
+    | {op: 'show'; view: 'stage' | 'variables'; place: 'tab' | 'drawer' | 'none'}
+    | {op: 'split'; side: 'right' | 'below'}
+    /** Drag a script to the other side of a split, which copies it. */
+    | {op: 'copy'; sprite: string; block: string; to: string}
+    /** Turn a checkbox in the list of variables. */
+    | {op: 'check'; column: 'panel' | 'stage'; name: string}
     | {op: 'open'; sprite: string}
     | {op: 'wait'; seconds: number}
     | {op: 'mark'; name: string};
-export type TourProblem = 'command' | 'target' | 'operation' | 'text' | 'seconds' | 'mark' | 'too-long' | 'empty';
+export type TourProblem = 'command' | 'target' | 'operation' | 'text' | 'seconds' | 'mark' | 'edit' | 'too-long' | 'empty';
 export class TourScriptError extends Error {
     readonly problem: TourProblem;
     readonly line: number;
@@ -24,13 +35,26 @@ export class TourScriptError extends Error {
 }
 export const TOUR_MAX_LENGTH = 8192;
 const maxSteps = 100;
-const commands: Record<string, 'pura' | 'moko' | 'type' | 'click' | 'jump' | 'open' | 'wait' | 'mark'> = {
+const commands: Record<string, 'pura' | 'moko' | 'type' | 'click' | 'jump' | 'map' | 'show' | 'split' | 'copy' | 'check' | 'open' | 'wait' | 'mark'> = {
     プラ: 'pura', pura: 'pura', モコ: 'moko', moko: 'moko', 入力: 'type', type: 'type', クリック: 'click', click: 'click',
-    ジャンプ: 'jump', jump: 'jump', 開く: 'open', open: 'open', 待つ: 'wait', wait: 'wait', 印: 'mark', mark: 'mark'
+    ジャンプ: 'jump', jump: 'jump', 地図: 'map', map: 'map', 表示: 'show', show: 'show', 分割: 'split', split: 'split',
+    写す: 'copy', copy: 'copy', チェック: 'check', check: 'check', 開く: 'open', open: 'open', 待つ: 'wait', wait: 'wait', 印: 'mark', mark: 'mark'
 };
+const views = {ステージ: 'stage', stage: 'stage', 変数: 'variables', variables: 'variables'} as const;
+const places = {タブ: 'tab', tab: 'tab', 引出し: 'drawer', drawer: 'drawer', なし: 'none', none: 'none'} as const;
+const sides = {横: 'right', right: 'right', 縦: 'below', below: 'below'} as const;
+const columns = {パネル: 'panel', panel: 'panel', ステージ: 'stage', stage: 'stage'} as const;
+const pick = <T>(names: Record<string, T>, name = '') => Object.prototype.hasOwnProperty.call(names, name) ? names[name] : undefined;
+/** A block is `sprite name/block id`. */
+function blockOf(name: string) {
+    const slash = name.indexOf('/');
+    return slash > 0 && slash < name.length - 1 ? {sprite: name.slice(0, slash), block: name.slice(slash + 1)} : undefined;
+}
 const aliases: Record<string, string> = {
     検索: 'project.search', search: 'project.search', 結果: 'project.searchResult', result: 'project.searchResult',
-    実行画面: 'editor.runView', run: 'editor.runView', 旗: 'editor.greenFlag', flag: 'editor.greenFlag',
+    実行画面: 'editor.runView', run: 'editor.runView', 開き方: 'editor.runMenu', places: 'editor.runMenu',
+    ミニマップ: 'code.minimap', minimap: 'code.minimap', 関係図: 'panel.calls', calls: 'panel.calls', 変数一覧: 'panel.variables', variables: 'panel.variables',
+    写した: 'tour.copied', copied: 'tour.copied', 変数パネル: 'variables.panel', watch: 'variables.panel', 旗: 'editor.greenFlag', flag: 'editor.greenFlag',
     ステージ: 'editor.stage', stage: 'editor.stage', スプライト: 'sprite.list', sprites: 'sprite.list', コード: 'code.workspace', code: 'code.workspace',
     変更前: 'diff.before', before: 'diff.before', 変更後: 'diff.after', after: 'diff.after', 追加: 'diff.added', added: 'diff.added',
     削除: 'diff.removed', removed: 'diff.removed', 変更: 'diff.updated', updated: 'diff.updated', 作品を見る: 'diff.close', project: 'diff.close'
@@ -66,9 +90,7 @@ export function parseTour(source: string): TourStep[] {
             if (body.startsWith('@')) {
                 const [, quoted, plain, rest = ''] = /^@(?:"([^"]+)"|(\S+))(?:\s+(.*))?$/.exec(body) || [];
                 const name = quoted || plain || fail('target');
-                const slash = name.indexOf('/');
-                if (slash > 0 && slash < name.length - 1) point = {sprite: name.slice(0, slash), block: name.slice(slash + 1)};
-                else point = controlId(name) || fail('target');
+                point = blockOf(name) || controlId(name) || fail('target');
                 text = rest;
             }
             if (!text) fail('text');
@@ -80,13 +102,25 @@ export function parseTour(source: string): TourStep[] {
             if (!typable.has(target)) fail('operation');
             steps.push({op: 'type', target, text});
         } else if (command === 'click') {
+            const node = blockOf(body);
+            if (node) {steps.push({op: 'node', ...node}); return;}
             const target = controlId(body) || fail('target');
             if (!clickable(target)) fail('operation');
             steps.push({op: 'click', target});
-        } else if (command === 'jump') {
-            const slash = body.indexOf('/');
-            if (slash < 1 || slash === body.length - 1) fail('target');
-            steps.push({op: 'jump', sprite: body.slice(0, slash), block: body.slice(slash + 1)});
+        } else if (command === 'jump' || command === 'map') {
+            steps.push({op: command, ...(blockOf(body) || fail('target'))});
+        } else if (command === 'show') {
+            const [view, place, more] = body.split(/\s+/);
+            steps.push({op: 'show', view: pick(views, view) || fail('target'), place: (!more && pick(places, place)) || fail('target')});
+        } else if (command === 'split') {
+            steps.push({op: 'split', side: pick(sides, body) || fail('target')});
+        } else if (command === 'copy') {
+            const [, from = '', to = ''] = /^(.+?\/\S+)\s+(.+)$/.exec(body) || [];
+            steps.push({op: 'copy', ...(blockOf(from) || fail('target')), to});
+        } else if (command === 'check') {
+            const [, column, name = ''] = /^(\S+)\s+(.+)$/.exec(body) || [];
+            if (!name) fail('text');
+            steps.push({op: 'check', column: pick(columns, column) || fail('target'), name});
         } else if (command === 'open') {
             if (!body) fail('text');
             steps.push({op: 'open', sprite: body});
@@ -103,6 +137,9 @@ export function parseTour(source: string): TourStep[] {
     if (!steps.some(step => step.op !== 'mark')) throw new TourScriptError('empty');
     return steps;
 }
+
+/** Steps that change the project, which a stranger's link must not do. */
+export const editsProject = (steps: readonly TourStep[]) => steps.some(step => step.op === 'copy' || step.op === 'check');
 
 async function transform(data: Uint8Array, stream: CompressionStream | DecompressionStream, limit: number) {
     const reader = new Blob([data as BlobPart]).stream().pipeThrough(stream as ReadableWritablePair<Uint8Array, BufferSource>).getReader();

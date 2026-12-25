@@ -77,12 +77,18 @@ pura @Stage/stage-score Found it! This block adds one more point
 | `type place text` | Fill in a search field. |
 | `click place` | Click. |
 | `jump sprite name/block id` | Right-click a block and go to what receives or sends its message, or to the definition or a caller of its function. There must be only one destination. |
+| `click sprite name/block id` | Click a script or function in the graph of calls. |
+| `map sprite name/block id` | Drag the frame of the minimap to show that block. Open its sprite first. |
+| `show stage place`, `show variables place` | Choose a place in the Panels menu: `tab`, `drawer` or `none`. |
+| `split right`, `split below` | Divide the editor panel. |
+| `copy sprite name/block id destination sprite` | Copy a script by dragging it to the code on the other side of a split. Point at the copy with `@copied`. |
+| `check stage variable`, `check panel variable` | In the list of variables, turn its display on the stage or in the variable panel on or off. |
 | `open sprite name` | Select a sprite, or the stage with `open Stage`. |
 | `wait seconds` | Wait for up to 60 seconds. |
 | `mark name` | A place to start from, or to cut a recording at. |
 | `# note` | Ignored. |
 
-A place is `search`, `result` (`result:2` for the second one), `run`, `flag`, `stage`, `sprites` or `code`, or the logical name of a standard target such as `panel.functions`. In the comparison that a `compare_url` link opens, a place can also be `before`, `after`, `added`, `removed`, `updated` (the first block of that kind) or `project` (the button that closes the comparison). Name a block with `sprite name/block id`, and quote it if it has a space: `@"Star 2/id"`. The Japanese README lists the Japanese words for the same script.
+A place is `search`, `result` (`result:2` for the second one), `run`, `flag`, `stage`, `sprites`, `code`, `places` (how to open the run view), `minimap`, `calls`, `variables` or `watch` (the variable panel), or the logical name of a standard target such as `panel.functions`. In the comparison that a `compare_url` link opens, a place can also be `before`, `after`, `added`, `removed`, `updated` (the first block of that kind) or `project` (the button that closes the comparison). Name a block with `sprite name/block id`, and quote it if it has a space: `@"Star 2/id"`. The Japanese README lists the Japanese words for the same script.
 
 Add these to the editor's URL:
 
@@ -97,7 +103,7 @@ Add these to the editor's URL:
 
 Anyone can write a link. A tour plays at once only when the site that serves the editor also serves both the script file and the project in `project_url`. Otherwise it says "This is not an official tour", names where the script and project come from, and waits for "Start the tour". The label "Not an official tour" stays while it plays. A script written in the link itself with `tour` is always treated this way.
 
-A script is only data. A script with a mistake is refused, with the line number, before anything plays. It can type only in the search fields, and click only search results, the run view, the green flag, the editor panel's sections, the search fields and the button that closes a comparison. In a block's menu it uses only the items that jump. It cannot operate menus, accounts, Git or AI agents. The green flag is never clicked automatically. A movie waits for the viewer to click it, and so does a flag before the `tour_from` mark. Running the project is always the viewer's decision.
+A script is only data. A script with a mistake is refused, with the line number, before anything plays. It can type only in the search fields, and click only search results, the run view, the green flag, the editor panel's sections, the search fields and the button that closes a comparison. In a block's menu it uses only the items that jump. Of the other menus it uses only the items for `show` and `split`. `copy` and `check` change the project, so they work only in a tour that may play at once, whose script and project come from the editor's own site. Any other link with them is refused before it plays. A tour cannot operate accounts, Git or AI agents. The green flag is never clicked automatically. A movie waits for the viewer to click it, and so does a flag before the `tour_from` mark. Running the project is always the viewer's decision.
 
 Other features, such as a recorder, can follow the `tw-plus-tour` event on `document`. `detail.type` is `start`, `step`, `mark` (with its `name`), `end`, `stop` or `error`. Before a tour starts, `tw-plus-tour-ready` is sent. A listener that calls `detail.wait(promise)` holds the tour until that promise settles.
 

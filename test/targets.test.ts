@@ -15,7 +15,7 @@ const panel = (active: boolean, l: Record<string, string>) => `<div class="dv-gr
     <button class="tw-palette-menu-button"></button></div>`;
 const editor = (l: Record<string, string>, split = false) => `
     <details class="tw-info-menu tw-info-menu__leading"><summary aria-label="${l.info}"><img alt=""></summary></details>
-    <div class="menu-bar_file-group_x">${menu(l.file)}${menu(l.edit)}${menu(l.code)}</div>
+    <div class="menu-bar_file-group_x">${menu(l.file)}${menu(l.edit)}${menu(l.code)}${menu(l.panels)}</div>
     <input class="input_input-form_x tw-info-menu__project-title-field">
     <input type="search" aria-label="${l.search}">
     ${'<div class="tw-project-search__option"></div>'.repeat(9)}
@@ -32,12 +32,12 @@ const editor = (l: Record<string, string>, split = false) => `
         .map(view => `<button data-drawer-view="${view}"></button>`).join('')}</div>
     <div class="editor_target-list-tools_x"><button aria-label="${l.sprites}"></button></div>
     <div class="sprite-selector_items-wrapper_x"></div>
-    <img class="green-flag_green-flag_x"><input class="sa-find-input"><div id="workspace"></div>
+    <img class="green-flag_green-flag_x"><input class="sa-find-input"><div id="workspace"></div><div class="tw-variable-panel"></div>
     <dialog open class="tw-plus-dialog twgit-comparison"><div class="twgit-block-diff-side"></div><div class="twgit-block-diff-side"></div>
         <button data-twgit-action="open"></button></dialog>`;
-const ja = {info: 'TurboWarp Plus プロジェクト情報', file: 'ファイル', edit: '編集', code: 'コード', search: '作品全体を検索',
+const ja = {info: 'TurboWarp Plus プロジェクト情報', file: 'ファイル', edit: '編集', code: 'コード', panels: 'パネル', search: '作品全体を検索',
     run: '実行画面を開く', layout: '編集パネルのレイアウト', variables: '変数', sprites: 'スプライトを検索'};
-const en = {info: 'TurboWarp Plus project information', file: 'File', edit: 'Edit', code: 'Code', search: 'Search project',
+const en = {info: 'TurboWarp Plus project information', file: 'File', edit: 'Edit', code: 'Code', panels: 'Panels', search: 'Search project',
     run: 'Open run view', layout: 'Editor panel layout', variables: 'Variables', sprites: 'Search sprites'};
 
 function resolveAll(t: TestContext, html: string) {
@@ -58,7 +58,7 @@ function resolveAll(t: TestContext, html: string) {
 for (const [locale, labels] of [['ja', ja], ['en', en]] as const) {
     test(`every editor target resolves to exactly one element (${locale})`, t => {
         const {resolved} = resolveAll(t, editor(labels));
-        assert.equal(Object.keys(resolved).length, 49);
+        assert.equal(Object.keys(resolved).length, 51);
         for (const [id, found] of Object.entries(resolved)) assert.equal(found.length, 1, id);
         assert.equal(resolved['editor.editMenu']![0]!.textContent, labels.edit);
         assert.equal(resolved['editor.codeMenu']![0]!.textContent, labels.code);

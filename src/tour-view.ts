@@ -24,7 +24,7 @@ border-width:0 3px 3px 0;transform:rotate(45deg)}.bubble[data-actor=pura]::after
 .warn b{color:#b3142b}.warn p{margin:4px 0 0}.warn[data-short]{width:fit-content;margin-bottom:8px;padding:2px 10px;font-size:13px}
 .rest{visibility:hidden}.said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .task{position:absolute;box-sizing:border-box;max-width:calc(100% - 16px);padding:5px 12px;border-radius:9px;background:#b3142b;color:#fff;font-weight:700;font-size:17px}
-.cursor{position:absolute;width:32px;height:32px;margin:-3px 0 0 -5px;transition:left .55s,top .55s,transform .12s;filter:drop-shadow(0 2px 3px #0006)}.cursor.down{transform:scale(.75)}
+.cursor{position:absolute;width:32px;height:32px;margin:-3px 0 0 -5px;transition:left .55s,top .55s,transform .12s;filter:drop-shadow(0 2px 3px #0006)}.cursor.down{transform:scale(.75)}.cursor.drag{transition:none}
 .bar{position:absolute;left:0;bottom:4px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:calc(100% - 250px)}
 button{pointer-events:auto;font:700 15px system-ui,sans-serif;min-height:38px;padding:6px 14px;border-radius:10px;border:2px solid #17324d;background:#fff;color:#17324d;cursor:pointer}
 button.primary{background:#17324d;color:#fff}button:focus-visible{outline:3px solid #ffb300;outline-offset:2px}
@@ -163,12 +163,13 @@ export function createTourView(document: Document, locale: string, onClose: () =
             warning.hidden = false;
         },
         task(text = '') {task.textContent = text; task.hidden = !text;},
-        cursor(state: 'down' | 'up' | 'hidden', rect?: DOMRect) {
+        cursor(state: 'down' | 'drag' | 'up' | 'hidden', rect?: DOMRect) {
             if (cursor.hidden && state !== 'hidden') {
                 cursor.style.left = area.width * .6 + 'px'; cursor.style.top = area.height * .6 + 'px';
                 cursor.hidden = false; void cursor.offsetWidth;
             }
-            cursor.hidden = state === 'hidden'; cursor.classList.toggle('down', state === 'down');
+            cursor.hidden = state === 'hidden'; cursor.classList.toggle('down', state === 'down' || state === 'drag');
+            cursor.classList.toggle('drag', state === 'drag');
             if (rect) {
                 cursor.style.left = rect.left - area.left + Math.min(rect.width / 2, 90) + 'px';
                 cursor.style.top = rect.top - area.top + rect.height / 2 + 'px';
