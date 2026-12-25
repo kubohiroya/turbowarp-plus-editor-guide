@@ -98,7 +98,7 @@ Anyone can write a link. A tour plays at once only when the site that serves the
 
 A script is only data. A script with a mistake is refused, with the line number, before anything plays. It can type only in the search fields, and click only search results, the run view, the green flag, the editor panel's sections and the search fields. It cannot operate menus, accounts, Git or AI agents. The green flag is never clicked automatically. A movie waits for the viewer to click it, and so does a flag before the `tour_from` mark. Running the project is always the viewer's decision.
 
-Other features, such as a recorder, can follow the `tw-plus-tour` event on `document`. `detail.type` is `start`, `step`, `mark` (with its `name`), `end`, `stop` or `error`.
+Other features, such as a recorder, can follow the `tw-plus-tour` event on `document`. `detail.type` is `start`, `step`, `mark` (with its `name`), `end`, `stop` or `error`. Before a tour starts, `tw-plus-tour-ready` is sent. A listener that calls `detail.wait(promise)` holds the tour until that promise settles.
 
 The pictures of Pura and Moko come from the official course site. Their names are shown when the pictures cannot be loaded.
 
