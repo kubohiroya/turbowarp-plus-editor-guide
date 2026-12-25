@@ -2,7 +2,7 @@
 /**
  * A tour is a short script, one action per line, that Pura and Moko play over the open project.
  * Anyone can write a link, so a script is data only: it names registered controls, and may operate
- * only the few below, none of which signs in or sends anything. `copy` and `check` change the open project,
+ * only the few below, none of which signs in or sends anything. `copy`, `check` and `edit` change the open project,
  * so they play only when this site serves both the script and the project.
  */
 export type TourPoint = string | {sprite: string; block: string};
@@ -21,6 +21,10 @@ export type TourStep =
     | {op: 'copy'; sprite: string; block: string; to: string}
     /** Turn a checkbox in the list of variables. */
     | {op: 'check'; column: 'panel' | 'stage'; name: string}
+    /** Press the icon of a block that holds a document, which opens it in a tab. */
+    | {op: 'document'; sprite: string; block: string}
+    /** Replace a text that occurs once in the open document, and save it. */
+    | {op: 'edit'; before: string; after: string}
     | {op: 'open'; sprite: string}
     | {op: 'wait'; seconds: number}
     | {op: 'mark'; name: string};
@@ -35,10 +39,11 @@ export class TourScriptError extends Error {
 }
 export const TOUR_MAX_LENGTH = 8192;
 const maxSteps = 100;
-const commands: Record<string, 'pura' | 'moko' | 'type' | 'click' | 'jump' | 'map' | 'show' | 'split' | 'copy' | 'check' | 'open' | 'wait' | 'mark'> = {
+const commands: Record<string, 'pura' | 'moko' | 'type' | 'click' | 'jump' | 'map' | 'show' | 'split' | 'copy' | 'check' | 'document' | 'edit' | 'open' | 'wait' | 'mark'> = {
     プラ: 'pura', pura: 'pura', モコ: 'moko', moko: 'moko', 入力: 'type', type: 'type', クリック: 'click', click: 'click',
     ジャンプ: 'jump', jump: 'jump', 地図: 'map', map: 'map', 表示: 'show', show: 'show', 分割: 'split', split: 'split',
-    写す: 'copy', copy: 'copy', チェック: 'check', check: 'check', 開く: 'open', open: 'open', 待つ: 'wait', wait: 'wait', 印: 'mark', mark: 'mark'
+    写す: 'copy', copy: 'copy', チェック: 'check', check: 'check', 文書: 'document', document: 'document', 書き換える: 'edit', edit: 'edit',
+    開く: 'open', open: 'open', 待つ: 'wait', wait: 'wait', 印: 'mark', mark: 'mark'
 };
 const views = {ステージ: 'stage', stage: 'stage', 変数: 'variables', variables: 'variables'} as const;
 const places = {タブ: 'tab', tab: 'tab', 引出し: 'drawer', drawer: 'drawer', なし: 'none', none: 'none'} as const;
@@ -55,7 +60,7 @@ const aliases: Record<string, string> = {
     実行画面: 'editor.runView', run: 'editor.runView', 開き方: 'editor.runMenu', places: 'editor.runMenu',
     ミニマップ: 'code.minimap', minimap: 'code.minimap', 関係図: 'panel.calls', calls: 'panel.calls', 変数一覧: 'panel.variables', variables: 'panel.variables',
     写した: 'tour.copied', copied: 'tour.copied', 変数パネル: 'variables.panel', watch: 'variables.panel', 旗: 'editor.greenFlag', flag: 'editor.greenFlag',
-    ステージ: 'editor.stage', stage: 'editor.stage', スプライト: 'sprite.list', sprites: 'sprite.list', ピン: 'sprite.pin', pin: 'sprite.pin', コード: 'code.workspace', code: 'code.workspace',
+    ステージ: 'editor.stage', stage: 'editor.stage', スプライト: 'sprite.list', sprites: 'sprite.list', ピン: 'sprite.pin', pin: 'sprite.pin', 台本: 'document.text', text: 'document.text', コード: 'code.workspace', code: 'code.workspace',
     変更前: 'diff.before', before: 'diff.before', 変更後: 'diff.after', after: 'diff.after', 追加: 'diff.added', added: 'diff.added',
     削除: 'diff.removed', removed: 'diff.removed', 変更: 'diff.updated', updated: 'diff.updated', 作品を見る: 'diff.close', project: 'diff.close'
 };
@@ -107,7 +112,7 @@ export function parseTour(source: string): TourStep[] {
             const target = controlId(body) || fail('target');
             if (!clickable(target)) fail('operation');
             steps.push({op: 'click', target});
-        } else if (command === 'jump' || command === 'map') {
+        } else if (command === 'jump' || command === 'map' || command === 'document') {
             steps.push({op: command, ...(blockOf(body) || fail('target'))});
         } else if (command === 'show') {
             const [view, place, more] = body.split(/\s+/);
@@ -121,6 +126,10 @@ export function parseTour(source: string): TourStep[] {
             const [, column, name = ''] = /^(\S+)\s+(.+)$/.exec(body) || [];
             if (!name) fail('text');
             steps.push({op: 'check', column: pick(columns, column) || fail('target'), name});
+        } else if (command === 'edit') {
+            const [, before = '', after = ''] = /^(.+?)\s+(?:→|=>)\s+(.+)$/.exec(body) || [];
+            if (!before || before === after) fail('text');
+            steps.push({op: 'edit', before, after});
         } else if (command === 'open') {
             if (!body) fail('text');
             steps.push({op: 'open', sprite: body});
@@ -139,7 +148,7 @@ export function parseTour(source: string): TourStep[] {
 }
 
 /** Steps that change the project, which a stranger's link must not do. */
-export const editsProject = (steps: readonly TourStep[]) => steps.some(step => step.op === 'copy' || step.op === 'check');
+export const editsProject = (steps: readonly TourStep[]) => steps.some(step => step.op === 'copy' || step.op === 'check' || step.op === 'edit');
 
 async function transform(data: Uint8Array, stream: CompressionStream | DecompressionStream, limit: number) {
     const reader = new Blob([data as BlobPart]).stream().pipeThrough(stream as ReadableWritablePair<Uint8Array, BufferSource>).getReader();

@@ -125,6 +125,21 @@ test('a script arranges the screen and changes the project only through named op
     for (const line of ['show debugger tab', 'show stage window', 'show stage tab now', 'show constructor tab', 'split', 'split left',
         'map Star', 'copy Star/a', 'copy Star Cloud', 'check code a']) assert.throws(() => parseTour(line), {problem: 'target'}, line);
     assert.throws(() => parseTour('check panel'), {problem: 'text'});
-    assert.equal(editsProject(parseTour('show stage tab\nsplit right\nmap Star/a\nclick Star/a')), false);
-    for (const line of ['copy Star/a Cloud', 'check stage a']) assert.equal(editsProject(parseTour(line)), true, line);
+    assert.equal(editsProject(parseTour('show stage tab\nsplit right\nmap Star/a\nclick Star/a\ndocument Stage/a')), false);
+    for (const line of ['copy Star/a Cloud', 'check stage a', 'edit a => b']) assert.equal(editsProject(parseTour(line)), true, line);
+});
+
+test('a script opens a document and replaces one text in it', () => {
+    assert.deepEqual(parseTour('文書 ステージ/root\n書き換える こんばんは → いっしょに あそぼう\ndocument Stage/root\nedit Good evening => Shall we play?\nmoko @台本 a\nmoko @text a'), [
+        {op: 'document', sprite: 'ステージ', block: 'root'},
+        {op: 'edit', before: 'こんばんは', after: 'いっしょに あそぼう'},
+        {op: 'document', sprite: 'Stage', block: 'root'},
+        {op: 'edit', before: 'Good evening', after: 'Shall we play?'},
+        {op: 'say', actor: 'moko', text: 'a', point: 'document.text'},
+        {op: 'say', actor: 'moko', text: 'a', point: 'document.text'}
+    ]);
+    assert.throws(() => parseTour('document Stage'), {problem: 'target'});
+    for (const line of ['edit', 'edit a', 'edit a =>', 'edit => b', 'edit a => a']) assert.throws(() => parseTour(line), {problem: 'text'}, line);
+    // A document cannot be typed into or clicked as a plain place.
+    for (const line of ['type text a', 'click text']) assert.throws(() => parseTour(line), {problem: 'operation'}, line);
 });

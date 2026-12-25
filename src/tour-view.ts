@@ -102,6 +102,7 @@ export function createTourView(document: Document, locale: string, onClose: () =
     document.addEventListener('toggle', raise, true);
 
     let bounds: () => DOMRect | undefined = () => undefined;
+    let clear: () => DOMRect | undefined = () => undefined;
     let area = {left: 0, top: 0, width: view.innerWidth, height: view.innerHeight};
     let request = 0;
     const draw = () => {
@@ -117,9 +118,12 @@ export function createTourView(document: Document, locale: string, onClose: () =
             pointer.draw(rect, below);
             task.style.left = Math.max(8, Math.min(rect.left - area.left, area.width - task.offsetWidth - 8)) + 'px';
             task.style.top = (below ? rect.bottom - area.top + 52 : rect.top - area.top - task.offsetHeight - 52) + 'px';
-            // Step aside when the pair would cover what it is talking about.
+        }
+        // Step aside when the pair would cover what it is talking about.
+        const free = clear() || rect;
+        if (free) {
             const width = talk.offsetWidth, top = area.top + area.height - talk.offsetHeight - 14;
-            const covers = (left: number) => rect.bottom > top && rect.right > left && rect.left < left + width;
+            const covers = (left: number) => free.bottom > top && free.right > left && free.left < left + width;
             if (covers(area.left + area.width - width - 20) && !covers(area.left + 20)) talk.dataset.side = 'left';
             else delete talk.dataset.side;
         }
@@ -129,7 +133,8 @@ export function createTourView(document: Document, locale: string, onClose: () =
     return {
         still: () => !!view.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
         /** Follow a control or block, which may move or be redrawn while someone talks about it. */
-        point(next?: () => DOMRect | undefined) {bounds = next || (() => undefined);},
+        /** The pair keeps out of `aside`, such as the stage beside the green flag, or else of the place itself. */
+        point(next?: () => DOMRect | undefined, aside?: () => DOMRect | undefined) {bounds = next || (() => undefined); clear = aside || (() => undefined);},
         /** Bring a place into the part of a phone's screen that is being looked at. */
         look(rect: DOMRect) {
             const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;

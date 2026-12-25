@@ -53,9 +53,9 @@ export function tourErrorText(error: unknown, locale = 'en') {
 }
 
 /** React keeps its own copy of an input's value, so set it the way a browser does. */
-function setValue(input: HTMLInputElement, value: string) {
+function setValue(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
     const view = input.ownerDocument.defaultView!;
-    Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
     input.dispatchEvent(new view.Event('input', {bubbles: true}));
 }
 /** The only items of a block's menu a tour may use. The others cut, copy or change blocks. */
@@ -88,6 +88,26 @@ function press(element: HTMLElement) {
     element.dispatchEvent(new Pointer('pointerup', at));
     element.dispatchEvent(new view.MouseEvent('mouseup', at));
     element.click();
+}
+/** An icon in a block captures the pointer, which a drawn press does not have. It also opens with Enter. */
+function enter(element: HTMLElement) {
+    // The focus also tells the editor beside which panel to open the document.
+    element.focus({preventScroll: true});
+    element.dispatchEvent(new (element.ownerDocument.defaultView!.KeyboardEvent)('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+}
+/** Where characters of a text area are on the screen. It has no such measure, so lay the text out again in a copy. */
+function textRect(area: HTMLTextAreaElement, from: number, to: number) {
+    const copy = area.ownerDocument.createElement('div'), mark = area.ownerDocument.createElement('span');
+    const style = area.ownerDocument.defaultView!.getComputedStyle(area), box = area.getBoundingClientRect();
+    for (const name of ['font', 'letterSpacing', 'padding', 'tabSize', 'wordBreak', 'direction'] as const) copy.style[name] = style[name];
+    Object.assign(copy.style, {position: 'fixed', top: '0', left: '0', visibility: 'hidden', boxSizing: 'border-box',
+        width: `${area.clientWidth}px`, whiteSpace: 'pre-wrap', overflowWrap: 'break-word'});
+    mark.textContent = area.value.slice(from, to) || ' ';
+    copy.append(area.value.slice(0, from), mark, area.value.slice(to));
+    area.ownerDocument.body.append(copy);
+    const at = mark.getBoundingClientRect(), top = at.top - copy.getBoundingClientRect().top;
+    copy.remove();
+    return {top, rect: new DOMRect(box.left + area.clientLeft + at.left, box.top + area.clientTop + top - area.scrollTop, at.width, at.height)};
 }
 
 const shown = (element?: Element | null) => element?.getClientRects().length ? element as HTMLElement : undefined;
@@ -148,6 +168,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         return target && (pointBounds(guide, {point: {block: point.block}, practiceId: target.id}, ports.workspace(), ports.editing()) ||
             node(target.id, point.block)?.getBoundingClientRect());
     };
+    const stage = () => rect('editor.stage');
     /** The same script or function in the graph of calls, which hides the code. */
     const node = (target: string, block: string) => {
         const keys = [block, `script:${JSON.stringify([target, block])}`];
@@ -193,7 +214,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
     const say = async (step: Extract<TourStep, {op: 'say'}>, next?: TourStep) => {
         if (step.point) await find(step.point);
         const {point} = step;
-        ui.point(point ? () => rect(point) : undefined);
+        ui.point(point ? () => rect(point) : undefined, point === 'editor.greenFlag' ? stage : undefined);
         ui.speaker(step.actor, step.text);
         const characters = Array.from(step.text);
         for (let count = ui.still() ? characters.length : 1; count <= characters.length; count++) {
@@ -202,11 +223,11 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         }
         // An operation keeps the last line on screen, so there is nothing to confirm before it.
         if (mode === 'movie') await sleep(900 + characters.length * 35);
-        else if (next && !['click', 'type', 'jump', 'node', 'map', 'show', 'split', 'copy', 'check'].includes(next.op)) await click(ja ? '次へ' : 'Next');
+        else if (next && !['click', 'type', 'jump', 'node', 'map', 'show', 'split', 'copy', 'check', 'document', 'edit'].includes(next.op)) await click(ja ? '次へ' : 'Next');
     };
     const operate = async (step: Extract<TourStep, {op: 'type' | 'click'}>) => {
         let place = await find(step.target);
-        ui.point(() => rect(step.target));
+        ui.point(() => rect(step.target), step.target === 'editor.greenFlag' ? stage : undefined);
         // Running a project is always the reader's decision, whoever wrote the script.
         if ((mode === 'together' && !skipping) || step.target === 'editor.greenFlag') {
             ui.task(step.op === 'type' ? (ja ? `「${step.text}」と入力してみよう` : `Type “${step.text}”`) : (ja ? 'ここをクリックしてみよう' : 'Click here'));
@@ -223,6 +244,8 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
                 return () => document.removeEventListener(type, check, true);
             });
             ui.task();
+            // Leave the performance in view.
+            if (step.target === 'editor.greenFlag') {ui.point(undefined, stage); ui.hush();}
             // The unpinned drawer stays open while it has the focus, which the press gave to its pin.
             if (step.target === 'sprite.pin') (document.activeElement as HTMLElement | null)?.blur?.();
             return;
@@ -275,7 +298,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         }
     };
     /** Press each in turn, such as a menu and its item. */
-    const presses = async (stages: readonly (() => HTMLElement | undefined)[]) => {
+    const presses = async (stages: readonly (() => HTMLElement | undefined)[], opened?: () => unknown) => {
         const see = (element: HTMLElement) => {
             element.scrollIntoView?.({block: 'nearest', inline: 'nearest'});
             ui.look(element.getBoundingClientRect());
@@ -287,6 +310,11 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
             ui.point(() => [...stages].reverse().reduce<HTMLElement | undefined>((found, stage) => found || stage(), undefined)?.getBoundingClientRect());
             ui.task(ja ? 'ここをクリックしてみよう' : 'Click here');
             await until<void>(done => {
+                // An icon in a block opens its document before the click, which then lands elsewhere.
+                if (opened) {
+                    const timer = setInterval(() => {if (opened()) done();}, 60);
+                    return () => clearInterval(timer);
+                }
                 const check = (event: Event) => {
                     const element = stages[last]!();
                     if (event.isTrusted && element && event.composedPath().includes(element)) done();
@@ -310,7 +338,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
                 ui.cursor('up', element.getBoundingClientRect());
             }
             if (index === last) {ui.point(); ui.hush();}
-            press(element);
+            (element.matches('[data-twpe-yaml-hat-icon]') ? enter : press)(element);
         }
         ui.cursor('hidden');
     };
@@ -429,6 +457,71 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         return shown([...document.querySelectorAll('.tw-sprite-variables__monitor input:enabled')]
             .find(input => labels.includes(input.getAttribute('aria-label') || '') && shown(input)));
     };
+    /** The icon at the head of a block that holds a document. */
+    const icon = (block: string) => shown(ports.workspace()?.getBlockById?.(block)?.getSvgRoot?.()?.querySelector('[data-twpe-yaml-hat-icon]'));
+    /** Replace a text in the open document and save it. Saving checks the document, then closes its tab. */
+    const edit = async (step: Extract<TourStep, {op: 'edit'}>) => {
+        const area = () => control('document.text') as HTMLTextAreaElement | undefined;
+        const save = () => shown(area()?.closest('[data-twpe-document-pane]')?.querySelector('button.twpe-yaml-save:enabled'));
+        // It is read only until its text has been read.
+        const text = await wait(() => {const found = area(); return found && !found.readOnly && found.value ? found : undefined;});
+        const original = text.value, start = original.indexOf(step.before);
+        if (start < 0 || original.includes(step.before, start + 1)) throw new Missing();
+        let end = start + step.before.length;
+        const place = () => {const now = area(); return now && textRect(now, start, Math.min(end, now.value.length)).rect;};
+        text.scrollTop = Math.max(0, textRect(text, start, end).top - text.clientHeight / 2);
+        ui.look(text.getBoundingClientRect());
+        // The pair stays off the text and the button that saves it.
+        const pane = () => area()?.closest('[data-twpe-document-pane]')?.getBoundingClientRect();
+        ui.point(place, pane);
+        if (mode === 'together' && !skipping) {
+            const changed = () => {const now = area(); return !!now && now.value !== original;};
+            await until<void>(done => {
+                let pressed = false, hint = '';
+                const show = () => {
+                    // A document that does not pass the check stays open, so only its closing means it was saved.
+                    if (pressed && !area()) {done(); return;}
+                    const next = changed() ? 'save' : 'edit';
+                    if (next === hint) return;
+                    hint = next;
+                    ui.point(next === 'save' ? () => save()?.getBoundingClientRect() : place, pane);
+                    ui.task(next === 'save' ? (ja ? '書き換えたら、ここをクリックしてみよう' : 'Click here when it is ready') :
+                        ja ? `「${step.before}」を「${step.after}」に書き換えてみよう` : `Change “${step.before}” to “${step.after}”`);
+                };
+                const check = (event: Event) => {
+                    const button = save();
+                    if (event.isTrusted && button && event.composedPath().includes(button)) pressed = changed();
+                };
+                show();
+                const timer = setInterval(show, 60);
+                document.addEventListener('click', check, true);
+                return () => {clearInterval(timer); document.removeEventListener('click', check, true);};
+            });
+            ui.point(); ui.task();
+            return;
+        }
+        if (!skipping) {
+            ui.cursor('up', place()!);
+            await sleep(ui.still() ? 200 : 700);
+            ui.cursor('down', place()!);
+            text.focus({preventScroll: true});
+            text.setSelectionRange(start, end);
+            await sleep(ui.still() ? 130 : 600);
+            ui.cursor('hidden');
+        }
+        const characters = Array.from(step.after);
+        for (let count = skipping ? characters.length : 1; count <= characters.length; count++) {
+            const written = characters.slice(0, count).join(''), {scrollTop} = text;
+            setValue(text, original.slice(0, start) + written + original.slice(start + step.before.length));
+            end = start + written.length;
+            text.setSelectionRange(end, end);
+            text.scrollTop = scrollTop;
+            if (!skipping) await sleep(160);
+        }
+        if (!skipping) await sleep(600);
+        await presses([save]);
+        await wait(() => !area() || undefined);
+    };
     /** Right-click a block and follow its message or function. */
     const jump = async (step: Extract<TourStep, {op: 'jump'}>) => {
         const place = await find(step);
@@ -528,13 +621,18 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
             } else if (step.op === 'map' || step.op === 'copy') {
                 await (step.op === 'map' ? map(step) : copy(step));
                 await sleep(skipping ? 100 : 700);
-            } else if (step.op === 'node' || step.op === 'show' || step.op === 'split' || step.op === 'check') {
+            } else if (step.op === 'node' || step.op === 'show' || step.op === 'split' || step.op === 'check' || step.op === 'document') {
                 await presses(step.op === 'node' ? [() => {const target = sprite(step.sprite); return target && node(target.id, step.block);}] :
                     step.op === 'check' ? [() => checkbox(step)] :
+                    step.op === 'document' ? [() => sprite(step.sprite)?.id === ports.editing() ? icon(step.block) : undefined] :
                     step.op === 'split' ? [() => control('panel.layout'), () => named(document, '[role=menuitem]', ...tourLabels.sides[step.side])] :
                     [() => control('editor.panelMenu'), () => named(document, '.tw-project-file-menu__submenu-trigger', ...tourLabels.views[step.view]),
-                        () => named(document, '.tw-project-file-menu__submenu-items:not([hidden]) [role=menuitemradio]', ...tourLabels.places[step.place])]);
+                        () => named(document, '.tw-project-file-menu__submenu-items:not([hidden]) [role=menuitemradio]', ...tourLabels.places[step.place])],
+                    step.op === 'document' ? () => control('document.text') : undefined);
                 // A panel opens, or a pane divides, a moment later.
+                await sleep(skipping ? 300 : 1000);
+            } else if (step.op === 'edit') {
+                await edit(step);
                 await sleep(skipping ? 300 : 1000);
             } else {
                 await operate(step);

@@ -54,6 +54,8 @@ export function editorTargets(document: Document, getWorkspace: () => WorkspaceD
             resolve: () => all(`[class*="target-list-tools"] :is(${labelled('スプライトを検索', 'Search sprites')})`)},
         {id: 'sprite.pin', label: 'スプライト一覧の引き出しのピン / Pin of the sprite drawer',
             resolve: () => all(labelled('スプライト一覧を固定表示', 'Pin sprite list'))},
+        {id: 'document.text', label: '開いた文書のテキスト / Text of the open document',
+            resolve: () => all('[data-twpe-document-pane] .twpe-yaml-source-preview textarea')},
         {id: 'drawer.projectFolder', label: 'プロジェクトフォルダ / Project folder',
             resolve: () => all('button[data-drawer-view="project"]')},
         {id: 'drawer.gitHistory', label: 'Git 履歴 / Git history',
