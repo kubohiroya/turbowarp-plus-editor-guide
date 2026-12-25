@@ -20,6 +20,8 @@ font-size:22px;font-weight:700;line-height:1.5;overflow-wrap:anywhere;box-shadow
 .bubble[data-actor=pura]{background:#e3f1ff;border-color:#5b9fe0}.bubble[data-actor=moko]{background:#e2f6e4;border-color:#58b368}
 .bubble::after{content:"";position:absolute;bottom:-13px;right:52px;width:18px;height:18px;background:inherit;border:solid;border-color:inherit;
 border-width:0 3px 3px 0;transform:rotate(45deg)}.bubble[data-actor=pura]::after{right:174px}
+.warn{box-sizing:border-box;margin-bottom:14px;padding:12px 16px;border:3px solid #b3142b;border-radius:12px;background:#fff;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+.warn b{color:#b3142b}.warn p{margin:4px 0 0}.warn[data-short]{width:fit-content;margin-bottom:8px;padding:2px 10px;font-size:13px}
 .rest{visibility:hidden}.said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .task{position:absolute;box-sizing:border-box;max-width:calc(100% - 16px);padding:5px 12px;border-radius:9px;background:#b3142b;color:#fff;font-weight:700;font-size:17px}
 .cursor{position:absolute;width:32px;height:32px;margin:-3px 0 0 -5px;transition:left .55s,top .55s,transform .12s;filter:drop-shadow(0 2px 3px #0006)}.cursor.down{transform:scale(.75)}
@@ -50,6 +52,7 @@ export function createTourView(document: Document, locale: string, onClose: () =
     const cursor = make(frame, 'cursor'); cursor.hidden = true; cursor.setAttribute('aria-hidden', 'true');
     cursor.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 2l15 11-7 1 4 7-3 1.5-4-7-5 5z" fill="#111" stroke="#fff" stroke-width="1.5"/></svg>';
     const talk = make(frame, 'talk');
+    const warning = make(talk, 'warn'); warning.hidden = true; warning.setAttribute('role', 'note');
     const bubble = make(talk, 'bubble'); bubble.hidden = true;
     const visible = make(bubble, '', 'span'); visible.setAttribute('aria-hidden', 'true');
     const said = make(bubble, 'said', 'span'); said.setAttribute('role', 'status');
@@ -140,6 +143,14 @@ export function createTourView(document: Document, locale: string, onClose: () =
             const rest = document.createElement('span');
             rest.className = 'rest'; rest.textContent = text.slice(length);
             visible.replaceChildren(text.slice(0, length), rest);
+        },
+        /** Kept apart from the bubble, so that no script can write or cover it. */
+        warn(title: string, lines: readonly string[] = []) {
+            make(warning, '', 'b').textContent = title;
+            warning.replaceChildren(warning.lastChild!);
+            for (const line of lines) make(warning, '', 'p').textContent = line;
+            warning.toggleAttribute('data-short', !lines.length);
+            warning.hidden = false;
         },
         task(text = '') {task.textContent = text; task.hidden = !text;},
         cursor(state: 'down' | 'up' | 'hidden', rect?: DOMRect) {

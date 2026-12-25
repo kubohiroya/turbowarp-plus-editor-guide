@@ -300,7 +300,7 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
                 targets: () => (runtime?.targets || []) as readonly {id: string; isStage?: boolean; getName?(): string}[],
                 editing: () => (vm.getEditingTarget?.() || vm.editingTarget)?.id,
                 select: id => vm.setEditingTarget?.(id)
-            }, {mode: request.mode, from: request.from, onTry: () => {
+            }, {mode: request.mode, from: request.from, outside: request.outside, onTry: () => {
                 // Reopen the project: a movie leaves the editor where its last step ended.
                 const url = new URL(pageURL);
                 url.searchParams.set('tour_mode', 'together'); url.searchParams.delete('tour_from');

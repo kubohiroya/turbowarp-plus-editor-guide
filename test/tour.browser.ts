@@ -95,6 +95,48 @@ test('starting at a mark rebuilds the editor without the conversation', async t 
     assert.equal(await page.locator('[data-tw-guide-tour]').count(), 0);
 });
 
+test('a tour from elsewhere names its source and waits, and keeps saying so', async t => {
+    const page = await editor(t);
+    await play(page, script, {outside: {script: 'evil.test', project: '<b>x</b>'}});
+    const warning = page.locator('.warn');
+    await warning.getByText('This is not an official tour').waitFor();
+    assert.match((await warning.textContent())!, /Script: evil\.test.*Project: <b>x<\/b>/);
+    await page.waitForTimeout(600);
+    assert.deepEqual([await value(page, 'events'), await page.locator('.bubble').isVisible(), await page.locator('input').inputValue()], [[], false, '']);
+    await page.getByRole('button', {name: 'Start the tour'}).click();
+    await page.getByRole('button', {name: 'Try it yourself'}).waitFor();
+    assert.equal(await warning.textContent(), 'Not an official tour');
+    assert.equal(await warning.isVisible(), true);
+    assert.equal((await value(page, 'events')).at(-1), 'end');
+    // Leaving instead of starting plays nothing.
+    await page.evaluate(() => (window as any).tour.close());
+    await page.evaluate(() => {(window as any).events = [];});
+    await play(page, script, {outside: {}});
+    await page.getByRole('button', {name: 'End tour'}).click();
+    await page.waitForFunction(() => (window as any).result === 'stopped');
+    assert.ok(!(await value(page, 'events')).includes('step'));
+});
+
+test('only the viewer runs the project, even in a movie or before the starting mark', async t => {
+    const page = await editor(t);
+    await page.evaluate(() => {
+        const flag = document.createElement('button');
+        flag.dataset.testid = 'green-flag'; flag.textContent = 'Flag'; flag.style.cssText = 'position:absolute;left:500px;top:10px';
+        flag.onclick = () => {(window as any).runs = ((window as any).runs || 0) + 1;};
+        document.body.append(flag);
+    });
+    for (const [runs, options] of [[1, {}], [2, {from: 'after'}]] as const) {
+        await play(page, 'click flag\nmark after\npura It ran', options);
+        await page.locator('.task', {hasText: 'Click here'}).waitFor();
+        await page.waitForTimeout(1200);
+        assert.equal(await page.evaluate(() => (window as any).runs || 0), runs - 1);
+        await page.getByRole('button', {name: 'Flag'}).click();
+        await page.locator('.bubble .said', {hasText: 'It ran'}).waitFor({state: 'attached'});
+        assert.equal(await value(page, 'runs'), runs);
+        await page.evaluate(() => (window as any).tour.close());
+    }
+});
+
 test('a missing place ends the tour with an explanation', async t => {
     const page = await editor(t);
     await play(page, 'open Star\npura @Star/gone Hello');

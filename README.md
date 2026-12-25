@@ -94,7 +94,9 @@ Add these to the editor's URL:
 
 `tour_from` rebuilds the state of the editor that the script's own operations produce. It does not restore random results or the middle of a running project. When a movie ends, "Try it yourself" reopens the same tour with `tour_mode=together`. "End tour" stops it at any time, and so does loading another project.
 
-Anyone can write a link, so a script is only data. A script with a mistake is refused, with the line number, before anything plays. It can type only in the search fields, and click only search results, the run view, the green flag, the editor panel's sections and the search fields. It cannot operate menus, accounts, Git or AI agents. Clicking the green flag runs the project.
+Anyone can write a link. A tour plays at once only when the site that serves the editor also serves both the script file and the project in `project_url`. Otherwise it says "This is not an official tour", names where the script and project come from, and waits for "Start the tour". The label "Not an official tour" stays while it plays. A script written in the link itself with `tour` is always treated this way.
+
+A script is only data. A script with a mistake is refused, with the line number, before anything plays. It can type only in the search fields, and click only search results, the run view, the green flag, the editor panel's sections and the search fields. It cannot operate menus, accounts, Git or AI agents. The green flag is never clicked automatically. A movie waits for the viewer to click it, and so does a flag before the `tour_from` mark. Running the project is always the viewer's decision.
 
 Other features, such as a recorder, can follow the `tw-plus-tour` event on `document`. `detail.type` is `start`, `step`, `mark` (with its `name`), `end`, `stop` or `error`.
 
