@@ -342,7 +342,7 @@ test('the reader opens the menu step by step, and may start over', async t => {
 
 test('a stranger\'s link cannot change the project', async t => {
     const page = await editor(t);
-    for (const line of ['copy Star/star-score Cloud', 'check stage Score']) {
+    for (const line of ['copy Star/star-score Cloud', 'check stage Score', 'edit a => b']) {
         const problem = await play(page, line, {outside: {}}).then(() => 'played', error => String(error));
         assert.match(problem, /Tour script: edit/, line);
     }
@@ -410,4 +410,68 @@ test('a tour picks a sprite in the list and unpins its drawer', async t => {
         assert.equal(await value(page, 'aimed'), mode === 'movie');
         await page.waitForFunction(() => document.getElementById('drawer')!.hidden);
     }
+});
+
+/** A block whose icon opens a document in a tab, as the document editor does: on release, before the click. Saving a `bad` text is refused. */
+const withDocument = (page: Awaited<ReturnType<typeof editor>>, source: string) => page.evaluate(source => {
+    (window as any).editing = 'stage'; (window as any).source = source; (window as any).opened = 0;
+    document.querySelector('main')!.innerHTML = '<svg width="300" height="200"><g data-id="root"><path class="blocklyPath" d="M20 20h90v30h-90Z"/>' +
+        '<g data-twpe-yaml-hat-icon tabindex="0"><rect x="25" y="25" width="20" height="20"/></g></g></svg>';
+    const icon = document.querySelector<SVGGElement>('[data-twpe-yaml-hat-icon]')!;
+    const open = () => {
+        (window as any).opened++;
+        document.body.insertAdjacentHTML('beforeend', '<dialog open data-twpe-document-pane style="position:absolute;margin:0;left:0;top:100px;width:420px;height:300px">' +
+            '<div class="twpe-yaml-source-preview"><textarea readonly style="width:380px;height:120px"></textarea></div><button class="twpe-yaml-save">Save</button></dialog>');
+        const pane = document.querySelector('dialog')!, text = pane.querySelector('textarea')!;
+        setTimeout(() => {text.value = (window as any).source; text.readOnly = false;}, 100);
+        pane.querySelector('button')!.onclick = () => {if (text.value.includes('bad')) return; (window as any).source = text.value; pane.remove();};
+    };
+    icon.addEventListener('pointerup', event => {if (event.isTrusted) open();});
+    icon.addEventListener('keydown', event => {if (event.key === 'Enter') open();});
+}, source);
+const lines = `${'# note\n'.repeat(20)}star: Good evening\nhero: Hello\n`;
+
+test('a movie opens a document, replaces one text and saves it', async t => {
+    const page = await editor(t);
+    await withDocument(page, lines);
+    await play(page, 'document Stage/root\nmoko @text Words\nedit Good evening => Shall we play?');
+    // The mark is on the text itself, which was below the visible lines.
+    await page.waitForFunction(() => {
+        const text = document.querySelector('textarea')?.getBoundingClientRect();
+        const mark = document.querySelector('[data-tw-guide-tour]')?.shadowRoot?.querySelector('[data-tw-guide-point]')?.getBoundingClientRect();
+        return text && mark && mark.width > 20 && mark.width < 200 && mark.top > text.top && mark.bottom < text.bottom;
+    });
+    await page.waitForFunction(() => (window as any).events.includes('end'));
+    assert.equal(await value(page, 'source'), lines.replace('Good evening', 'Shall we play?'));
+    assert.equal(await value(page, 'opened'), 1);
+});
+
+test('a text that is missing or not the only one ends the tour without a change', async t => {
+    for (const before of ['Good night', '# note']) {
+        const page = await editor(t);
+        await withDocument(page, lines);
+        await play(page, `document Stage/root\nedit ${before} => x`);
+        await page.waitForFunction(() => (window as any).events.includes('error'), undefined, {timeout: 20000});
+        assert.deepEqual([await value(page, 'source'), await page.locator('textarea').inputValue()], [lines, lines], before);
+    }
+});
+
+test('the reader opens the document, writes any line and saves it', async t => {
+    const page = await editor(t);
+    await withDocument(page, lines);
+    await play(page, 'document Stage/root\nedit Good evening => Shall we play?', {mode: 'together'});
+    await page.getByText('Click here').waitFor();
+    await page.locator('[data-twpe-yaml-hat-icon]').click();
+    await page.getByText('Change “Good evening” to “Shall we play?”').waitFor();
+    const ready = page.getByText('Click here when it is ready'), save = page.getByRole('button', {name: 'Save'});
+    await page.locator('textarea').fill(lines.replace('Good evening', 'bad'));
+    await ready.waitFor();
+    // A text that does not pass the check stays open, and the tour waits for the next save.
+    await save.click();
+    await page.waitForTimeout(200);
+    assert.equal((await value(page, 'events') as string[]).includes('end'), false);
+    await page.locator('textarea').fill(lines.replace('Good evening', 'My own line'));
+    await save.click();
+    await page.waitForFunction(() => (window as any).events.includes('end'));
+    assert.equal(await value(page, 'source'), lines.replace('Good evening', 'My own line'));
 });
