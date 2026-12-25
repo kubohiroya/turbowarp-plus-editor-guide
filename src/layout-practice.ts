@@ -6,6 +6,7 @@ type Point = {x: number; y: number};
 // The lesson supplies block IDs, never selectors, code or arbitrary DOM event names.
 const arities = new Map<string, number>([
     ['escape', -1], ['copy', -3], ['jumpAcross', 2], ['unpinAll', -2],
+    ['arrowsOn', 1], ['arrowsOff', 1], ['copyBelow', -2], ['copyWhole', -3], ['delete', -2],
     ['clear', 0], ['cancel', 0], ['hover', 1], ['pin', 1], ['unpin', 1],
     ['jump', 2], ['back', 2], ['toggle', -1], ['marquee', -1], ['exclude', -1],
     ['move', -2], ['add', -2], ['addAll', -2], ['neighbors', -2], ['start', -2],
@@ -18,6 +19,16 @@ export function layoutRequest(event: string) {
     if (count === undefined || (count < 0 ? ids.length < -count : ids.length !== count) ||
         ids.some((id, i) => action === 'copy' && i === 0 ?
             !/^[\p{L}\p{N}-]+$/u.test(id) : !/^[a-zA-Z0-9-]+$/.test(id))) return;
+    if ((action === 'arrowsOn' || action === 'arrowsOff') && !['function', 'message', 'reference'].includes(ids[0])) return;
+    // Whole copies name the clicked block first. The remaining IDs are the ordered main stack.
+    if (action === 'copyBelow' || action === 'copyWhole') {
+        const stack = action === 'copyWhole' ? ids.slice(1) : ids;
+        if (!stack.includes(ids[0]) || new Set(stack).size !== stack.length) return;
+        return {action, ids, matches(detail: {action: string; ids: string[]}) {
+            return detail?.action === action && Array.isArray(detail.ids) && ids.length === detail.ids.length &&
+                ids.every((id, i) => id === detail.ids[i]);
+        }};
+    }
     const ordered = action === 'jump' || action === 'jumpAcross' || action === 'back' ? 2 :
         action === 'copy' || action === 'add' || action === 'addAll' || action === 'move' ? 1 : 0;
     const members = ids.slice(ordered);
@@ -69,7 +80,7 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
                 return () => view.clearInterval(timer);
             }
             const measure = action === 'move' || action === 'apply';
-            let before = measure ? positions(workspace, ids) : [];
+            let before = measure || action === 'delete' ? positions(workspace, ids) : [];
             // A retry may start from a different position after an unrelated drag.
             const capture = () => {if (active()) before = positions(workspace, ids);};
             const receive = (e: Event) => {
@@ -87,6 +98,10 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
                     if (action === 'hover' || detail?.action !== 'hover') retry();
                     return;
                 }
+                if (action === 'delete') {
+                    if (before.some(p => !p) || ids.some(id => workspace.getBlockById?.(id))) return retry();
+                    last = {workspace, target, ids, before};
+                }
                 if (measure) {
                     const now = positions(workspace, ids);
                     const offsets = before.map((p, i) => p && now[i] && {x: now[i].x - p.x, y: now[i].y - p.y});
@@ -102,7 +117,8 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
             };
             if (action === 'move') element.addEventListener('mousedown', capture, true);
             if (action === 'jumpAcross') jumpPane = element;
-            element.setAttribute('data-tw-layout-practice', action === 'copy' ? 'copy-' + ++generation : action);
+            const token = action.startsWith('copy') || action === 'delete' ? action + '-' + ++generation : action;
+            element.setAttribute('data-tw-layout-practice', token);
             element.addEventListener('tw-plus-layout-action', receive);
             return () => {
                 element.removeEventListener('tw-plus-layout-action', receive);
