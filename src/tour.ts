@@ -56,6 +56,25 @@ function setValue(input: HTMLInputElement, value: string) {
     Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new view.Event('input', {bubbles: true}));
 }
+/** The only items of a block's menu a tour may use. The others cut, copy or change blocks. */
+const jumps = ['メッセージの受信先へジャンプ', 'Jump to message receiver', 'メッセージの送信元へジャンプ', 'Jump to message sender',
+    '関数の定義へジャンプ', 'Jump to function definition', '関数の呼び出し元へジャンプ', 'Jump to function caller'];
+/** With several destinations the item opens a list instead, so there is no single place to go to. */
+const jumpItem = (document: Document) => [...document.querySelectorAll<HTMLElement>('.blocklyContextMenu [role="menuitem"]:not([aria-haspopup])')]
+    .find(item => jumps.includes(item.textContent?.trim() || '') && item.getClientRects().length);
+/** Near the left edge, where a block has no field of its own. */
+const grip = (rect: DOMRect) => new DOMRect(rect.left, rect.top, Math.min(16, rect.width), rect.height);
+function rightClick(element: Element) {
+    const view = element.ownerDocument.defaultView!;
+    const rect = grip(element.getBoundingClientRect());
+    const at = {bubbles: true, cancelable: true, composed: true, button: 2, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2};
+    const Pointer = view.PointerEvent || view.MouseEvent;
+    element.dispatchEvent(new Pointer('pointerdown', {...at, buttons: 2}));
+    element.dispatchEvent(new view.MouseEvent('mousedown', {...at, buttons: 2}));
+    element.dispatchEvent(new Pointer('pointerup', at));
+    element.dispatchEvent(new view.MouseEvent('mouseup', at));
+    element.dispatchEvent(new view.MouseEvent('contextmenu', at));
+}
 function press(element: HTMLElement) {
     const view = element.ownerDocument.defaultView!;
     const rect = element.getBoundingClientRect();
@@ -145,7 +164,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         }
         // An operation keeps the last line on screen, so there is nothing to confirm before it.
         if (mode === 'movie') await sleep(900 + characters.length * 35);
-        else if (next && next.op !== 'click' && next.op !== 'type') await click(ja ? '次へ' : 'Next');
+        else if (next && !['click', 'type', 'jump'].includes(next.op)) await click(ja ? '次へ' : 'Next');
     };
     const operate = async (step: Extract<TourStep, {op: 'type' | 'click'}>) => {
         let place = await find(step.target);
@@ -190,6 +209,67 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         }
         ui.cursor('hidden');
     };
+    /** Right-click a block and follow its message or function. */
+    const jump = async (step: Extract<TourStep, {op: 'jump'}>) => {
+        const wait = async <T>(look: () => T | undefined) => {
+            for (const end = Date.now() + lookFor; ;) {
+                const found = look();
+                if (found) return found;
+                if (Date.now() >= end) throw new Missing();
+                await sleep(60);
+            }
+        };
+        const place = await find(step);
+        if (mode === 'together' && !skipping) {
+            const touch = document.defaultView!.matchMedia?.('(pointer: coarse)').matches;
+            const open = ja ? (touch ? 'ここを長押ししてみよう' : 'ここを右クリックしてみよう') : touch ? 'Press and hold here' : 'Right-click here';
+            for (let done = false; !done;) {
+                ui.point(() => rect(step));
+                ui.task(open);
+                while (!jumpItem(document)) await sleep(60);
+                ui.point(() => jumpItem(document)?.getBoundingClientRect());
+                ui.task(ja ? 'ここをクリックしてみよう' : 'Click here');
+                // The menu closes for any choice, so only a press on the item counts. Otherwise start over.
+                done = await until<boolean>(finish => {
+                    const check = (event: Event) => {
+                        const item = jumpItem(document);
+                        if (!event.isTrusted || !item) return;
+                        if (event.type === 'keydown' ? (event as KeyboardEvent).key === 'Enter' && item.matches('.goog-menuitem-highlight') :
+                            !(event as MouseEvent).button && event.composedPath().includes(item)) finish(true);
+                    };
+                    const gone = setInterval(() => {if (!jumpItem(document)) finish(false);}, 200);
+                    for (const type of ['mouseup', 'pointerup', 'keydown']) document.addEventListener(type, check, true);
+                    return () => {
+                        clearInterval(gone);
+                        for (const type of ['mouseup', 'pointerup', 'keydown']) document.removeEventListener(type, check, true);
+                    };
+                });
+            }
+            ui.point(); ui.task();
+            return;
+        }
+        if (!skipping) {
+            ui.point(() => rect(step));
+            ui.cursor('up', grip(place));
+            await sleep(ui.still() ? 200 : 650);
+            ui.cursor('down', grip(await find(step)));
+            await sleep(130);
+        }
+        const svg = ports.workspace()?.getBlockById?.(step.block)?.getSvgRoot?.();
+        if (!svg) throw new Missing();
+        rightClick(svg.querySelector(':scope > path.blocklyPath') || svg);
+        const item = await wait(() => jumpItem(document));
+        if (!skipping) {
+            ui.point(() => jumpItem(document)?.getBoundingClientRect());
+            ui.cursor('up', item.getBoundingClientRect());
+            await sleep(ui.still() ? 300 : 1100);
+            ui.cursor('down', item.getBoundingClientRect());
+            await sleep(130);
+        }
+        ui.point();
+        press(item);
+        ui.cursor('hidden');
+    };
     const ready = async () => {
         const waits: Promise<unknown>[] = [];
         const detail: TourReady = {wait: promise => {waits.push(promise);}};
@@ -226,6 +306,10 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
                 if (!target) throw new Missing();
                 await ports.select(target.id);
                 await sleep(skipping ? 100 : 400);
+            } else if (step.op === 'jump') {
+                await jump(step);
+                // The view flies to the destination.
+                await sleep(skipping ? 100 : 700);
             } else {
                 await operate(step);
                 await sleep(skipping ? 100 : 450);
