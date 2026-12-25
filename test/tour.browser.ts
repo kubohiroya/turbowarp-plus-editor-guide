@@ -298,32 +298,34 @@ test('the reader opens the menu and jumps, and may try again', async t => {
 });
 
 /** The Panels menu, with a separate window that a tour must not choose. */
-const withPanels = (page: Awaited<ReturnType<typeof editor>>) => page.evaluate(() => {
+const withPanels = (page: Awaited<ReturnType<typeof editor>>, view = 'Run view') => page.evaluate(view => {
     (window as any).chosen = [];
     document.body.insertAdjacentHTML('beforeend', `<div class="menu-bar_file-group" style="position:absolute;left:500px;top:20px">
         <div id="panels"><span class="menu-bar_collapsible-label">Panels</span><div id="open" hidden>
-        <button class="tw-project-file-menu__submenu-trigger">Stage</button><ul class="tw-project-file-menu__submenu-items" hidden>
+        <button class="tw-project-file-menu__submenu-trigger">${view}</button><ul class="tw-project-file-menu__submenu-items" hidden>
         ${['Show in the drawer', 'Show in a tab', 'Show in a separate window'].map(text => `<li><button role="menuitemradio"><span></span><span>${text}</span></button></li>`).join('')}</ul></div></div></div>`);
     const open = document.getElementById('open')!, list = open.querySelector('ul')!;
     document.querySelector<HTMLElement>('.menu-bar_collapsible-label')!.onclick = () => {open.hidden = !open.hidden; list.hidden = true;};
     document.getElementById('panels')!.onclick = event => {if (event.target === event.currentTarget) open.hidden = !open.hidden;};
     open.querySelector('button')!.onclick = () => {list.hidden = false;};
     for (const item of list.querySelectorAll('button')) item.onclick = () => {(window as any).chosen.push(item.textContent); open.hidden = true;};
-});
+}, view);
 
 test('a movie moves the stage through the Panels menu', async t => {
-    const page = await editor(t);
-    await withPanels(page);
-    await play(page, 'show stage tab');
-    await page.waitForFunction(() => (window as any).events.includes('end'));
-    assert.deepEqual(await value(page, 'chosen'), ['Show in a tab']);
+    for (const view of ['Run view', '実行画面', 'Stage']) {
+        const page = await editor(t);
+        await withPanels(page, view);
+        await play(page, 'show stage tab');
+        await page.waitForFunction(() => (window as any).events.includes('end'));
+        assert.deepEqual(await value(page, 'chosen'), ['Show in a tab'], view);
+    }
 });
 
 test('the reader opens the menu step by step, and may start over', async t => {
     const page = await editor(t);
     await withPanels(page);
     await play(page, 'show stage drawer', {mode: 'together'});
-    const label = page.getByText('Panels'), stage = page.getByRole('button', {name: 'Stage'});
+    const label = page.getByText('Panels'), stage = page.getByRole('button', {name: 'Run view'});
     const over = (selector: string) => page.waitForFunction(css => {
         const mark = document.querySelector('[data-tw-guide-tour]')!.shadowRoot!.querySelector('[data-tw-guide-point]')!.getBoundingClientRect();
         const box = document.querySelector(css)!.getBoundingClientRect();
@@ -350,11 +352,11 @@ test('a stranger\'s link cannot change the project', async t => {
 test('a movie checks only the named variable and column', async t => {
     const page = await editor(t);
     await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<table style="position:absolute;top:100px;left:500px">' +
-        ['Score', 'Score 2'].map(name => `<tr>${[`Show ${name} in the variable panel`, `Show ${name} in the Run view (Stage)`].map(label =>
+        ['Score', 'Score 2'].map(name => `<tr>${[`Show ${name} in the variable list`, `Show ${name} in the Run view (Stage)`].map(label =>
             `<td class="tw-sprite-variables__monitor"><input type="checkbox" aria-label="${label}"></td>`).join('')}</tr>`).join('') + '</table>'));
-    await play(page, 'check stage Score');
+    await play(page, 'check stage Score\ncheck panel Score 2');
     await page.waitForFunction(() => (window as any).events.includes('end'));
-    assert.deepEqual(await page.locator('td input').evaluateAll(all => all.map(input => (input as HTMLInputElement).checked)), [false, true, false, false]);
+    assert.deepEqual(await page.locator('td input').evaluateAll(all => all.map(input => (input as HTMLInputElement).checked)), [false, true, true, false]);
 });
 
 test('a movie shows the minimap, drags its frame and hides it again', async t => {
