@@ -6,6 +6,7 @@ export type GuidePoint = string | {block: string; input?: string};
 export interface PointBinding {point: GuidePoint; practiceId: string; prefix?: string}
 interface BlockPort {
     getRelativeToSurfaceXY?(): {x: number; y: number};
+    getHeightWidth?(): {height: number; width: number};
     getParent?(): unknown;
     getSvgRoot?(): SVGElement | null;
     getInputTargetBlock?(name: string): BlockPort | null;

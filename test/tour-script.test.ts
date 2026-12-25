@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {packTour, parseTour, readTourRequest, tourLink, TourScriptError, unpackTour} from '../src/tour-script.ts';
+import {editsProject, packTour, parseTour, readTourRequest, tourLink, TourScriptError, unpackTour} from '../src/tour-script.ts';
 
 const page = 'https://example.org/editor.html';
 const script = `# 犯人さがし
@@ -109,4 +109,22 @@ test('a jump needs a sprite and a block', () => {
     assert.deepEqual(parseTour('ジャンプ ほし 2/a/b'), [{op: 'jump', sprite: 'ほし 2', block: 'a/b'}]);
     assert.deepEqual(parseTour('jump Star/send'), [{op: 'jump', sprite: 'Star', block: 'send'}]);
     for (const place of ['', 'Star', '/send', 'Star/', 'code']) assert.throws(() => parseTour('jump ' + place), {problem: 'target'}, place);
+});
+
+test('a script arranges the screen and changes the project only through named operations', () => {
+    assert.deepEqual(parseTour('表示 ステージ 引出し\nshow variables none\n分割 横\nsplit below\n地図 ほし 2/a\nクリック ほし/fn\n写す ほし 2/a くも 1\ncheck panel My list'), [
+        {op: 'show', view: 'stage', place: 'drawer'},
+        {op: 'show', view: 'variables', place: 'none'},
+        {op: 'split', side: 'right'},
+        {op: 'split', side: 'below'},
+        {op: 'map', sprite: 'ほし 2', block: 'a'},
+        {op: 'node', sprite: 'ほし', block: 'fn'},
+        {op: 'copy', sprite: 'ほし 2', block: 'a', to: 'くも 1'},
+        {op: 'check', column: 'panel', name: 'My list'}
+    ]);
+    for (const line of ['show debugger tab', 'show stage window', 'show stage tab now', 'show constructor tab', 'split', 'split left',
+        'map Star', 'copy Star/a', 'copy Star Cloud', 'check code a']) assert.throws(() => parseTour(line), {problem: 'target'}, line);
+    assert.throws(() => parseTour('check panel'), {problem: 'text'});
+    assert.equal(editsProject(parseTour('show stage tab\nsplit right\nmap Star/a\nclick Star/a')), false);
+    for (const line of ['copy Star/a Cloud', 'check stage a']) assert.equal(editsProject(parseTour(line)), true, line);
 });

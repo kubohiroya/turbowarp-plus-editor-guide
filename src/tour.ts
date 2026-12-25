@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 import type {Guide} from './core.ts';
 import {changedBlock, pointBounds, type PointWorkspace} from './point.ts';
-import {parseTour, TourScriptError, type TourMode, type TourPoint, type TourProblem, type TourSource, type TourStep} from './tour-script.ts';
+import {editsProject, parseTour, TourScriptError, type TourMode, type TourPoint, type TourProblem, type TourSource, type TourStep} from './tour-script.ts';
 import {createTourView} from './tour-view.ts';
 
-interface TourTarget {id: string; isStage?: boolean; getName?(): string}
+interface TourTarget {id: string; isStage?: boolean; getName?(): string; blocks?: {getScripts?(): readonly unknown[]}}
 export interface TourPorts {
     guide: Guide;
     locale?: string;
@@ -36,6 +36,7 @@ const problems: Record<TourProblem, [string, string]> = {
     text: ['文字が足りません', 'Some text is missing'],
     seconds: ['秒数は、0より大きく60以下にしてください', 'Use more than 0 and at most 60 seconds'],
     mark: ['印の名前がないか、重なっています', 'The mark is missing or used twice'],
+    edit: ['作品を変える命令は、公式の案内でだけ使えます', 'Only an official tour can change the project'],
     'too-long': ['台本が長すぎます', 'The script is too long'],
     empty: ['台本が空です', 'The script is empty']
 };
@@ -88,11 +89,29 @@ function press(element: HTMLElement) {
     element.click();
 }
 
+const shown = (element?: Element | null) => element?.getClientRects().length ? element as HTMLElement : undefined;
+/** The last visible match. An open menu follows the one that opened it. */
+const named = (document: Document, selector: string, ...names: string[]) => shown([...document.querySelectorAll(selector)]
+    .filter(element => names.includes(element.textContent?.replace(/^✓/, '').trim() || '') && shown(element)).pop());
+const views = {stage: ['ステージ', 'Stage'], variables: ['変数', 'Variables']};
+const places = {tab: ['タブで表示', 'Show in a tab'], drawer: ['引出しで表示', 'Show in the drawer'], none: ['表示しない', 'Do not show']};
+const sides = {right: ['パネルを横に分割', 'Split right'], below: ['パネルを縦に分割', 'Split below']};
+/** Drag with the primary button along `path`, which goes from 0 to 1. */
+function dragger(element: Element, kind: 'mouse' | 'pointer') {
+    const view = element.ownerDocument.defaultView!;
+    const Kind = kind === 'pointer' ? view.PointerEvent : view.MouseEvent;
+    return (type: 'down' | 'move' | 'up', x: number, y: number) => element.dispatchEvent(new Kind(kind + type, {bubbles: true, cancelable: true,
+        composed: true, button: 0, buttons: type === 'up' ? 0 : 1, clientX: x, clientY: y, screenX: view.screenX + x, screenY: view.screenY + y,
+        // The mouse always is pointer 1, so the minimap can capture it.
+        ...(kind === 'pointer' && {pointerId: 1, isPrimary: true, pointerType: 'mouse'})}));
+}
+
 /** `movie` plays every line. `together` waits for the reader and lets them do the operations. */
 export function playTour(script: string | readonly TourStep[], ports: TourPorts, options: TourOptions = {}): TourHandle {
     const steps = typeof script === 'string' ? parseTour(script) : script;
     const {mode = 'movie', from, outside} = options;
     if (from && !steps.some(step => step.op === 'mark' && step.name === from)) throw new TourScriptError('mark');
+    if (outside && editsProject(steps)) throw new TourScriptError('edit');
     const {guide, locale = 'en'} = ports;
     const document = guide.document;
     const ja = locale.startsWith('ja');
@@ -112,10 +131,31 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         const found = ports.targets().filter(target => target.isStage ? ['ステージ', 'Stage', '_stage_'].includes(name) : target.getName?.() === name);
         return found.length === 1 ? found[0] : undefined;
     };
+    /** An SVG, so the registry of controls cannot hold it. */
+    const overview = () => shown(ports.workspace()?.getInjectionDiv?.().querySelector('svg.tw-workspace-overview')) as unknown as SVGSVGElement | undefined;
+    // The minimap appears while the pointer is over the code. In a tour that pointer may be the drawn one.
+    let kept: SVGSVGElement | undefined;
+    const keepMinimap = (keep: boolean) => {
+        const next = keep ? overview() : undefined;
+        if (kept && kept !== next) kept.style.visibility = '';
+        kept = next;
+        if (kept) kept.style.visibility = 'visible';
+    };
+    let copied: () => DOMRect | undefined = () => undefined;
     const rect = (point: TourPoint) => {
+        if (point === 'tour.copied') return copied();
+        if (point === 'code.minimap') return overview()?.getBoundingClientRect();
         if (typeof point === 'string') return pointBounds(guide, {point, practiceId: ''}, ports.workspace());
         const target = sprite(point.sprite);
-        return target && pointBounds(guide, {point: {block: point.block}, practiceId: target.id}, ports.workspace(), ports.editing());
+        return target && (pointBounds(guide, {point: {block: point.block}, practiceId: target.id}, ports.workspace(), ports.editing()) ||
+            node(target.id, point.block)?.getBoundingClientRect());
+    };
+    /** The same script or function in the graph of calls, which hides the code. */
+    const node = (target: string, block: string) => {
+        const keys = [block, `script:${JSON.stringify([target, block])}`];
+        const graph = [...document.querySelectorAll<HTMLElement>('.tw-sprite-functions__node')].filter(element =>
+            keys.includes(element.dataset.scriptKey || element.dataset.functionKey || ''));
+        return shown(graph[0]);
     };
     const control = (id: string) => {
         const found = guide.resolveTarget(id);
@@ -164,7 +204,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         }
         // An operation keeps the last line on screen, so there is nothing to confirm before it.
         if (mode === 'movie') await sleep(900 + characters.length * 35);
-        else if (next && !['click', 'type', 'jump'].includes(next.op)) await click(ja ? '次へ' : 'Next');
+        else if (next && !['click', 'type', 'jump', 'node', 'map', 'show', 'split', 'copy', 'check'].includes(next.op)) await click(ja ? '次へ' : 'Next');
     };
     const operate = async (step: Extract<TourStep, {op: 'type' | 'click'}>) => {
         let place = await find(step.target);
@@ -209,16 +249,172 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         }
         ui.cursor('hidden');
     };
+    const wait = async <T>(look: () => T | undefined) => {
+        for (const end = Date.now() + lookFor; ;) {
+            const found = look();
+            if (found) return found;
+            if (Date.now() >= end) throw new Missing();
+            await sleep(60);
+        }
+    };
+    /** Press each in turn, such as a menu and its item. */
+    const presses = async (stages: readonly (() => HTMLElement | undefined)[]) => {
+        const see = (element: HTMLElement) => {
+            element.scrollIntoView?.({block: 'nearest', inline: 'nearest'});
+            ui.look(element.getBoundingClientRect());
+        };
+        see(await wait(stages[0]!));
+        const last = stages.length - 1;
+        if (mode === 'together' && !skipping) {
+            // Closing a menu halfway brings the hint back to what opens it.
+            ui.point(() => [...stages].reverse().reduce<HTMLElement | undefined>((found, stage) => found || stage(), undefined)?.getBoundingClientRect());
+            ui.task(ja ? 'ここをクリックしてみよう' : 'Click here');
+            await until<void>(done => {
+                const check = (event: Event) => {
+                    const element = stages[last]!();
+                    if (event.isTrusted && element && event.composedPath().includes(element)) done();
+                };
+                document.addEventListener('click', check, true);
+                return () => document.removeEventListener('click', check, true);
+            });
+            ui.point(); ui.task();
+            return;
+        }
+        for (const [index, stage] of stages.entries()) {
+            let element = await wait(stage);
+            if (index) see(element);
+            if (!skipping) {
+                ui.point(() => stage()?.getBoundingClientRect());
+                ui.cursor('up', element.getBoundingClientRect());
+                await sleep(ui.still() ? 200 : 700);
+                element = await wait(stage);
+                ui.cursor('down', element.getBoundingClientRect());
+                await sleep(130);
+                ui.cursor('up', element.getBoundingClientRect());
+            }
+            if (index === last) {ui.point(); ui.hush();}
+            press(element);
+        }
+        ui.cursor('hidden');
+    };
+    const travel = async (from: [number, number], to: [number, number], ms: number, move: (x: number, y: number) => void) => {
+        const start = Date.now();
+        for (let at = 0; at < 1;) {
+            await until<void>(done => {
+                const view = document.defaultView!, frame = view.requestAnimationFrame(() => done());
+                // A hidden page draws no frames.
+                const timer = setTimeout(done, 100);
+                return () => {view.cancelAnimationFrame(frame); clearTimeout(timer);};
+            });
+            at = Math.min(1, (Date.now() - start) / ms);
+            const eased = at < .5 ? 2 * at * at : 1 - (2 - 2 * at) ** 2 / 2;
+            const x = from[0] + (to[0] - from[0]) * eased, y = from[1] + (to[1] - from[1]) * eased;
+            ui.cursor('drag', new DOMRect(x, y));
+            move(x, y);
+        }
+    };
+    const centre = (box: DOMRect): [number, number] => [box.left + box.width / 2, box.top + box.height / 2];
+    /** Drag the frame of the minimap until the block is in view. */
+    const map = async (step: Extract<TourStep, {op: 'map'}>) => {
+        /** Where the block is in the minimap. */
+        const spot = () => {
+            const svg = overview(), block = ports.workspace()?.getBlockById?.(step.block), matrix = svg?.getScreenCTM?.();
+            const at = block?.getRelativeToSurfaceXY?.(), size = block?.getHeightWidth?.();
+            if (!matrix || !at) return;
+            const {x, y} = new DOMPoint(at.x + (size?.width || 0) / 2, at.y + (size?.height || 0) / 2).matrixTransform(matrix);
+            return new DOMRect(x - 8, y - 8, 16, 16);
+        };
+        if (sprite(step.sprite)?.id !== ports.editing()) throw new Missing();
+        const place = await wait(spot);
+        ui.look(place);
+        if (mode === 'together' && !skipping) {
+            ui.point(spot);
+            ui.task(ja ? 'ミニマップのここをクリックしてみよう' : 'Click here in the minimap');
+            await until<void>(done => {
+                const svg = overview();
+                let used = false;
+                const use = (event: Event) => {if (event.isTrusted && svg && event.composedPath().includes(svg)) used = true;};
+                document.addEventListener('pointerup', use, true);
+                const timer = setInterval(() => {if (used && rect(step)) done();}, 60);
+                return () => {clearInterval(timer); document.removeEventListener('pointerup', use, true);};
+            });
+            ui.point(); ui.task();
+            return;
+        }
+        const frame = await wait(() => shown(overview()?.querySelector('.tw-workspace-overview-viewport')));
+        const from = centre(frame.getBoundingClientRect()), to = centre(place);
+        if (!skipping) {
+            ui.point(() => overview()?.getBoundingClientRect());
+            ui.cursor('up', new DOMRect(...from));
+            await sleep(ui.still() ? 200 : 700);
+        }
+        const send = dragger(frame, 'pointer');
+        ui.hush();
+        send('down', ...from);
+        try {await travel(from, to, skipping || ui.still() ? 1 : 1200, (x, y) => send('move', x, y));} finally {send('up', ...to);}
+        ui.point(); ui.cursor('hidden');
+    };
+    /** Drag a script to the code of another sprite on the other side of a split. */
+    const copy = async (step: Extract<TourStep, {op: 'copy'}>) => {
+        const target = await wait(() => sprite(step.to));
+        const count = () => target.blocks?.getScripts?.().length ?? 0;
+        const before = count(), place = await find(step);
+        const pane = await wait(() => {
+            const own = ports.workspace()?.getInjectionDiv?.();
+            const others = [...document.querySelectorAll<HTMLElement>('.injectionDiv')].filter(element => element !== own && shown(element));
+            return others.length === 1 ? others[0] : undefined;
+        });
+        const scripts = () => [...pane.querySelectorAll<SVGElement>('.blocklyBlockCanvas > g[data-id]')];
+        const old = new Set(scripts().map(script => script.dataset.id));
+        const arrive = async () => {
+            const added = await wait(() => scripts().find(script => !old.has(script.dataset.id)));
+            const {id} = added.dataset;
+            // Blockly draws the script again when its pane is used.
+            copied = () => scripts().find(script => script.dataset.id === id)?.getBoundingClientRect();
+        };
+        /** Below what is already there, if there is room. */
+        const drop = () => {
+            const area = pane.getBoundingClientRect();
+            const bottom = Math.max(area.top, ...[...pane.querySelectorAll('.blocklyBlockCanvas path.blocklyPath')].map(path => path.getBoundingClientRect())
+                .filter(box => box.width && box.right > area.left && box.top < area.bottom).map(box => box.bottom));
+            return new DOMRect(area.left + area.width * .12, Math.min(bottom + 36, area.top + area.height * .5), 0, 0);
+        };
+        if (mode === 'together' && !skipping) {
+            ui.point(() => rect(step));
+            ui.task(ja ? 'これを、となりの画面へドラッグしてみよう' : 'Drag this to the code next to it');
+            await until<void>(done => {
+                const timer = setInterval(() => {if (count() > before) done();}, 60);
+                return () => clearInterval(timer);
+            });
+            ui.point(); ui.task();
+            await arrive();
+            return;
+        }
+        if (!skipping) {
+            ui.point(() => rect(step));
+            ui.cursor('up', grip(place));
+            await sleep(ui.still() ? 200 : 700);
+        }
+        const svg = ports.workspace()?.getBlockById?.(step.block)?.getSvgRoot?.();
+        const path = svg?.querySelector(':scope > path.blocklyPath') || svg;
+        if (!path) throw new Missing();
+        const from = centre(grip(path.getBoundingClientRect())), to = centre(drop());
+        const send = dragger(path, 'mouse');
+        ui.point(); ui.hush();
+        send('down', ...from);
+        try {await travel(from, to, skipping || ui.still() ? 1 : 1400, (x, y) => send('move', x, y));} finally {send('up', ...to);}
+        ui.cursor('hidden');
+        await wait(() => count() > before || undefined);
+        await arrive();
+    };
+    const checkbox = (step: Extract<TourStep, {op: 'check'}>) => {
+        const labels = step.column === 'panel' ? [`「${step.name}」を変数パネルに表示`, `Show ${step.name} in the variable panel`] :
+            [`「${step.name}」を実行画面（ステージ）に表示`, `Show ${step.name} in the Run view (Stage)`];
+        return shown([...document.querySelectorAll('.tw-sprite-variables__monitor input:enabled')]
+            .find(input => labels.includes(input.getAttribute('aria-label') || '') && shown(input)));
+    };
     /** Right-click a block and follow its message or function. */
     const jump = async (step: Extract<TourStep, {op: 'jump'}>) => {
-        const wait = async <T>(look: () => T | undefined) => {
-            for (const end = Date.now() + lookFor; ;) {
-                const found = look();
-                if (found) return found;
-                if (Date.now() >= end) throw new Missing();
-                await sleep(60);
-            }
-        };
         const place = await find(step);
         if (mode === 'together' && !skipping) {
             const touch = document.defaultView!.matchMedia?.('(pointer: coarse)').matches;
@@ -300,6 +496,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
             // Before the starting mark only the operations matter: they rebuild the state of the editor.
             if (skipping && (step.op === 'say' || step.op === 'wait')) continue;
             emit({type: 'step', index});
+            keepMinimap(step.op === 'map' || (step.op === 'say' && step.point === 'code.minimap'));
             if (step.op === 'say') await say(step, steps.slice(index + 1).find(item => item.op !== 'mark'));
             else if (step.op === 'wait') await sleep(step.seconds * 1000);
             else if (step.op === 'open') {
@@ -311,6 +508,17 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
                 await jump(step);
                 // The view flies along the arrow to the destination.
                 await sleep(skipping ? 100 : 1100);
+            } else if (step.op === 'map' || step.op === 'copy') {
+                await (step.op === 'map' ? map(step) : copy(step));
+                await sleep(skipping ? 100 : 700);
+            } else if (step.op === 'node' || step.op === 'show' || step.op === 'split' || step.op === 'check') {
+                await presses(step.op === 'node' ? [() => {const target = sprite(step.sprite); return target && node(target.id, step.block);}] :
+                    step.op === 'check' ? [() => checkbox(step)] :
+                    step.op === 'split' ? [() => control('panel.layout'), () => named(document, '[role=menuitem]', ...sides[step.side])] :
+                    [() => control('editor.panelMenu'), () => named(document, '.tw-project-file-menu__submenu-trigger', ...views[step.view]),
+                        () => named(document, '.tw-project-file-menu__submenu-items:not([hidden]) [role=menuitemradio]', ...places[step.place])]);
+                // A panel opens, or a pane divides, a moment later.
+                await sleep(skipping ? 300 : 1000);
             } else {
                 await operate(step);
                 await sleep(skipping ? 100 : 450);
@@ -334,6 +542,6 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         if (!(error instanceof Missing)) console.error(error);
         await until<void>(() => () => {}).catch(() => {});
         return 'failed';
-    }).finally(() => ui.dispose());
+    }).finally(() => {keepMinimap(false); ui.dispose();});
     return {finished, close: () => abort.abort()};
 }

@@ -12,7 +12,7 @@ async function editor(t: TestContext, options: BrowserContextOptions = {}) {
         import {editorTargets} from './src/targets.ts';
         import {playTour} from './src/tour.ts';
         const pane = document.querySelector('main'), field = document.querySelector('input'), list = document.querySelector('ul');
-        const workspace = {getInjectionDiv:()=>pane, getBlockById:id=>{const g=pane.querySelector('[data-id="'+id+'"]');return g&&{getSvgRoot:()=>g};}};
+        const workspace = window.workspace = {getInjectionDiv:()=>pane, getBlockById:id=>{const g=pane.querySelector('[data-id="'+id+'"]');return g&&{getSvgRoot:()=>g};}};
         const guide = new Guide(document);
         for (const target of editorTargets(document, () => workspace)) guide.register(target);
         window.editing = 'star'; window.events = []; window.clicks = 0;
@@ -295,4 +295,83 @@ test('the reader opens the menu and jumps, and may try again', async t => {
     await page.mouse.click(place.x + 5, place.y + 5);
     await page.getByText('Defined here').first().waitFor();
     assert.deepEqual(await value(page, 'chosen'), ['Jump to function definition']);
+});
+
+/** The Panels menu, with a separate window that a tour must not choose. */
+const withPanels = (page: Awaited<ReturnType<typeof editor>>) => page.evaluate(() => {
+    (window as any).chosen = [];
+    document.body.insertAdjacentHTML('beforeend', `<div class="menu-bar_file-group" style="position:absolute;left:500px;top:20px">
+        <div id="panels"><span class="menu-bar_collapsible-label">Panels</span><div id="open" hidden>
+        <button class="tw-project-file-menu__submenu-trigger">Stage</button><ul class="tw-project-file-menu__submenu-items" hidden>
+        ${['Show in the drawer', 'Show in a tab', 'Show in a separate window'].map(text => `<li><button role="menuitemradio"><span></span><span>${text}</span></button></li>`).join('')}</ul></div></div></div>`);
+    const open = document.getElementById('open')!, list = open.querySelector('ul')!;
+    document.querySelector<HTMLElement>('.menu-bar_collapsible-label')!.onclick = () => {open.hidden = !open.hidden; list.hidden = true;};
+    document.getElementById('panels')!.onclick = event => {if (event.target === event.currentTarget) open.hidden = !open.hidden;};
+    open.querySelector('button')!.onclick = () => {list.hidden = false;};
+    for (const item of list.querySelectorAll('button')) item.onclick = () => {(window as any).chosen.push(item.textContent); open.hidden = true;};
+});
+
+test('a movie moves the stage through the Panels menu', async t => {
+    const page = await editor(t);
+    await withPanels(page);
+    await play(page, 'show stage tab');
+    await page.waitForFunction(() => (window as any).events.includes('end'));
+    assert.deepEqual(await value(page, 'chosen'), ['Show in a tab']);
+});
+
+test('the reader opens the menu step by step, and may start over', async t => {
+    const page = await editor(t);
+    await withPanels(page);
+    await play(page, 'show stage drawer', {mode: 'together'});
+    const label = page.getByText('Panels'), stage = page.getByRole('button', {name: 'Stage'});
+    const over = (selector: string) => page.waitForFunction(css => {
+        const mark = document.querySelector('[data-tw-guide-tour]')!.shadowRoot!.querySelector('[data-tw-guide-point]')!.getBoundingClientRect();
+        const box = document.querySelector(css)!.getBoundingClientRect();
+        return box.width && Math.abs(mark.x + mark.width / 2 - box.x - box.width / 2) < 2 && Math.abs(mark.y + mark.height / 2 - box.y - box.height / 2) < 2;
+    }, selector);
+    await over('#panels');
+    await label.click(); await over('.tw-project-file-menu__submenu-trigger');
+    await label.click(); await over('#panels');
+    await label.click(); await stage.click(); await over('[role=menuitemradio]');
+    await page.getByText('Show in the drawer').click();
+    await page.waitForFunction(() => (window as any).events.includes('end'));
+    assert.deepEqual(await value(page, 'chosen'), ['Show in the drawer']);
+});
+
+test('a stranger\'s link cannot change the project', async t => {
+    const page = await editor(t);
+    for (const line of ['copy Star/star-score Cloud', 'check stage Score']) {
+        const problem = await play(page, line, {outside: {}}).then(() => 'played', error => String(error));
+        assert.match(problem, /Tour script: edit/, line);
+    }
+    assert.equal(await page.locator('[data-tw-guide-tour]').count(), 0);
+});
+
+test('a movie checks only the named variable and column', async t => {
+    const page = await editor(t);
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<table style="position:absolute;top:100px;left:500px">' +
+        ['Score', 'Score 2'].map(name => `<tr>${[`Show ${name} in the variable panel`, `Show ${name} in the Run view (Stage)`].map(label =>
+            `<td class="tw-sprite-variables__monitor"><input type="checkbox" aria-label="${label}"></td>`).join('')}</tr>`).join('') + '</table>'));
+    await play(page, 'check stage Score');
+    await page.waitForFunction(() => (window as any).events.includes('end'));
+    assert.deepEqual(await page.locator('td input').evaluateAll(all => all.map(input => (input as HTMLInputElement).checked)), [false, true, false, false]);
+});
+
+test('a movie shows the minimap, drags its frame and hides it again', async t => {
+    const page = await editor(t);
+    await page.evaluate(() => {
+        document.querySelector('main')!.innerHTML = '<svg width="300" height="200"><g data-id="far"><path class="blocklyPath" d="M20 20h90v30h-90Z"/></g></svg>' +
+            '<svg class="tw-workspace-overview" aria-hidden="true" viewBox="0 0 1000 1000" style="position:absolute;left:200px;top:250px;width:100px;height:100px"><rect class="tw-workspace-overview-viewport" width="200" height="200"/></svg>';
+        document.head.insertAdjacentHTML('beforeend', '<style>.tw-workspace-overview{visibility:hidden}</style>');
+        const map = document.querySelector<SVGElement>('.tw-workspace-overview')!; (window as any).drag = [];
+        for (const type of ['pointerdown', 'pointerup']) map.addEventListener(type, event => (window as any).drag.push([type, Math.round((event as PointerEvent).clientX),
+            Math.round((event as PointerEvent).clientY), getComputedStyle(map).visibility]));
+        const block = (window as any).workspace.getBlockById;
+        (window as any).workspace.getBlockById = (id: string) => ({...block(id), getRelativeToSurfaceXY: () => ({x: 700, y: 800}), getHeightWidth: () => ({width: 100, height: 100})});
+    });
+    await play(page, 'pura @minimap Everything is here\nmap Star/far\npura Done');
+    await page.waitForFunction(() => (window as any).events.includes('end'));
+    // From the centre of the frame to the centre of the block, a tenth of its size.
+    assert.deepEqual(await value(page, 'drag'), [['pointerdown', 210, 380, 'visible'], ['pointerup', 275, 455, 'visible']]);
+    assert.equal(await page.locator('.tw-workspace-overview').evaluate(map => getComputedStyle(map).visibility), 'hidden');
 });
