@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import {tourLabels} from './tour-labels.ts';
 import type {Guide} from './core.ts';
 import {changedBlock, pointBounds, type PointWorkspace} from './point.ts';
 import {editsProject, parseTour, TourScriptError, type TourMode, type TourPoint, type TourProblem, type TourSource, type TourStep} from './tour-script.ts';
@@ -93,9 +94,6 @@ const shown = (element?: Element | null) => element?.getClientRects().length ? e
 /** The last visible match. An open menu follows the one that opened it. */
 const named = (document: Document, selector: string, ...names: string[]) => shown([...document.querySelectorAll(selector)]
     .filter(element => names.includes(element.textContent?.replace(/^✓/, '').trim() || '') && shown(element)).pop());
-const views = {stage: ['ステージ', 'Stage'], variables: ['変数', 'Variables']};
-const places = {tab: ['タブで表示', 'Show in a tab'], drawer: ['引出しで表示', 'Show in the drawer'], none: ['表示しない', 'Do not show']};
-const sides = {right: ['パネルを横に分割', 'Split right'], below: ['パネルを縦に分割', 'Split below']};
 /** Drag with the primary button along `path`, which goes from 0 to 1. */
 function dragger(element: Element, kind: 'mouse' | 'pointer') {
     const view = element.ownerDocument.defaultView!;
@@ -408,8 +406,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         await arrive();
     };
     const checkbox = (step: Extract<TourStep, {op: 'check'}>) => {
-        const labels = step.column === 'panel' ? [`「${step.name}」を変数パネルに表示`, `Show ${step.name} in the variable panel`] :
-            [`「${step.name}」を実行画面（ステージ）に表示`, `Show ${step.name} in the Run view (Stage)`];
+        const labels = tourLabels.columns[step.column].map(label => label.replace('%1', () => step.name));
         return shown([...document.querySelectorAll('.tw-sprite-variables__monitor input:enabled')]
             .find(input => labels.includes(input.getAttribute('aria-label') || '') && shown(input)));
     };
@@ -514,9 +511,9 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
             } else if (step.op === 'node' || step.op === 'show' || step.op === 'split' || step.op === 'check') {
                 await presses(step.op === 'node' ? [() => {const target = sprite(step.sprite); return target && node(target.id, step.block);}] :
                     step.op === 'check' ? [() => checkbox(step)] :
-                    step.op === 'split' ? [() => control('panel.layout'), () => named(document, '[role=menuitem]', ...sides[step.side])] :
-                    [() => control('editor.panelMenu'), () => named(document, '.tw-project-file-menu__submenu-trigger', ...views[step.view]),
-                        () => named(document, '.tw-project-file-menu__submenu-items:not([hidden]) [role=menuitemradio]', ...places[step.place])]);
+                    step.op === 'split' ? [() => control('panel.layout'), () => named(document, '[role=menuitem]', ...tourLabels.sides[step.side])] :
+                    [() => control('editor.panelMenu'), () => named(document, '.tw-project-file-menu__submenu-trigger', ...tourLabels.views[step.view]),
+                        () => named(document, '.tw-project-file-menu__submenu-items:not([hidden]) [role=menuitemradio]', ...tourLabels.places[step.place])]);
                 // A panel opens, or a pane divides, a moment later.
                 await sleep(skipping ? 300 : 1000);
             } else {
