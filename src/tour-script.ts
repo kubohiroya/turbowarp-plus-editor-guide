@@ -9,6 +9,7 @@ export type TourStep =
     | {op: 'say'; actor: 'pura' | 'moko'; text: string; point?: TourPoint}
     | {op: 'type'; target: string; text: string}
     | {op: 'click'; target: string}
+    | {op: 'jump'; sprite: string; block: string}
     | {op: 'open'; sprite: string}
     | {op: 'wait'; seconds: number}
     | {op: 'mark'; name: string};
@@ -23,9 +24,9 @@ export class TourScriptError extends Error {
 }
 export const TOUR_MAX_LENGTH = 8192;
 const maxSteps = 100;
-const commands: Record<string, 'pura' | 'moko' | 'type' | 'click' | 'open' | 'wait' | 'mark'> = {
+const commands: Record<string, 'pura' | 'moko' | 'type' | 'click' | 'jump' | 'open' | 'wait' | 'mark'> = {
     プラ: 'pura', pura: 'pura', モコ: 'moko', moko: 'moko', 入力: 'type', type: 'type', クリック: 'click', click: 'click',
-    開く: 'open', open: 'open', 待つ: 'wait', wait: 'wait', 印: 'mark', mark: 'mark'
+    ジャンプ: 'jump', jump: 'jump', 開く: 'open', open: 'open', 待つ: 'wait', wait: 'wait', 印: 'mark', mark: 'mark'
 };
 const aliases: Record<string, string> = {
     検索: 'project.search', search: 'project.search', 結果: 'project.searchResult', result: 'project.searchResult',
@@ -82,6 +83,10 @@ export function parseTour(source: string): TourStep[] {
             const target = controlId(body) || fail('target');
             if (!clickable(target)) fail('operation');
             steps.push({op: 'click', target});
+        } else if (command === 'jump') {
+            const slash = body.indexOf('/');
+            if (slash < 1 || slash === body.length - 1) fail('target');
+            steps.push({op: 'jump', sprite: body.slice(0, slash), block: body.slice(slash + 1)});
         } else if (command === 'open') {
             if (!body) fail('text');
             steps.push({op: 'open', sprite: body});

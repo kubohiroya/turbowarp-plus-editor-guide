@@ -76,6 +76,7 @@ pura @Stage/stage-score Found it! This block adds one more point
 | `pura [@place] text`, `moko [@place] text` | Speak. With `@place`, point at it with an arrow and a frame. |
 | `type place text` | Fill in a search field. |
 | `click place` | Click. |
+| `jump sprite name/block id` | Right-click a block and go to what receives or sends its message, or to the definition or a caller of its function. There must be only one destination. |
 | `open sprite name` | Select a sprite, or the stage with `open Stage`. |
 | `wait seconds` | Wait for up to 60 seconds. |
 | `mark name` | A place to start from, or to cut a recording at. |
@@ -96,7 +97,7 @@ Add these to the editor's URL:
 
 Anyone can write a link. A tour plays at once only when the site that serves the editor also serves both the script file and the project in `project_url`. Otherwise it says "This is not an official tour", names where the script and project come from, and waits for "Start the tour". The label "Not an official tour" stays while it plays. A script written in the link itself with `tour` is always treated this way.
 
-A script is only data. A script with a mistake is refused, with the line number, before anything plays. It can type only in the search fields, and click only search results, the run view, the green flag, the editor panel's sections, the search fields and the button that closes a comparison. It cannot operate menus, accounts, Git or AI agents. The green flag is never clicked automatically. A movie waits for the viewer to click it, and so does a flag before the `tour_from` mark. Running the project is always the viewer's decision.
+A script is only data. A script with a mistake is refused, with the line number, before anything plays. It can type only in the search fields, and click only search results, the run view, the green flag, the editor panel's sections, the search fields and the button that closes a comparison. In a block's menu it uses only the items that jump. It cannot operate menus, accounts, Git or AI agents. The green flag is never clicked automatically. A movie waits for the viewer to click it, and so does a flag before the `tour_from` mark. Running the project is always the viewer's decision.
 
 Other features, such as a recorder, can follow the `tw-plus-tour` event on `document`. `detail.type` is `start`, `step`, `mark` (with its `name`), `end`, `stop` or `error`. Before a tour starts, `tw-plus-tour-ready` is sent. A listener that calls `detail.wait(promise)` holds the tour until that promise settles.
 

@@ -147,6 +147,8 @@ export function createTourView(document: Document, locale: string, onClose: () =
             bubble.hidden = false; bubble.dataset.actor = actor; said.textContent = text;
             for (const id of ['pura', 'moko'] as const) actors[id].classList.toggle('on', id === actor);
         },
+        /** Clear the view while the editor moves. The next line brings the bubble back. */
+        hush() {bubble.hidden = true;},
         reveal(text: string, length: number) {
             const rest = document.createElement('span');
             rest.className = 'rest'; rest.textContent = text.slice(length);

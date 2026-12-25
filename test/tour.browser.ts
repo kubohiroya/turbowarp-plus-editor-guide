@@ -244,3 +244,55 @@ pura @Star/star-score Back in the project`, {mode: 'together'});
     assert.equal(await page.evaluate(() => (window as any).result), 'ended');
     assert.equal(await page.locator('[data-tw-guide-tour]').count(), 0);
 });
+
+/** A block whose menu also holds items that a tour must not touch, as the editor's menu does. */
+const withMenu = (page: Awaited<ReturnType<typeof editor>>, items: string) => page.evaluate(html => {
+    const pane = document.querySelector('main')!, block = '<svg width="300" height="200"><g data-id="send"><path class="blocklyPath" d="M20 20h90v30h-90Z"/></g></svg>';
+    pane.innerHTML = block; (window as any).chosen = [];
+    pane.addEventListener('mousedown', event => {
+        if (event.button !== 2 || !(event.target as Element).closest('[data-id=send]')) return;
+        document.querySelector('.blocklyContextMenu')?.remove();
+        document.body.insertAdjacentHTML('beforeend', `<div class="blocklyContextMenu" role="menu" style="position:absolute;left:60px;top:170px">${html}</div>`);
+        for (const item of document.querySelectorAll<HTMLElement>('.blocklyContextMenu [role=menuitem]')) item.onmouseup = click => {
+            if (click.button) return;
+            (window as any).chosen.push(item.textContent); document.querySelector('.blocklyContextMenu')!.remove();
+            pane.innerHTML = block.replace('data-id="send"', 'data-id="hat"');
+        };
+    });
+}, items);
+const item = (text: string, more = '') => `<div role="menuitem" ${more}>${text}</div>`;
+
+test('a movie jumps from a block through its menu and touches no other item', async t => {
+    const page = await editor(t);
+    await withMenu(page, item('Cut Block') + item('Jump to message receiver'));
+    await play(page, 'jump Star/send\npura @Star/hat Received here');
+    await page.waitForFunction(() => (window as any).events.includes('end'));
+    assert.deepEqual(await value(page, 'chosen'), ['Jump to message receiver']);
+});
+
+test('a jump with several destinations or none ends the tour without choosing', async t => {
+    const page = await editor(t);
+    await withMenu(page, item('Cut Block') + item('Jump to message receiver', 'aria-haspopup="menu"'));
+    await play(page, 'jump Star/send');
+    await page.waitForFunction(() => (window as any).events.includes('error'), null, {timeout: 15000});
+    assert.deepEqual(await value(page, 'chosen'), []);
+});
+
+test('the reader opens the menu and jumps, and may try again', async t => {
+    const page = await editor(t);
+    await withMenu(page, item('Cut Block') + item('Jump to function definition'));
+    await play(page, 'jump Star/send\npura @Star/hat Defined here', {mode: 'together'});
+    const block = page.locator('[data-id=send] path'), hint = page.getByText('Right-click here');
+    await hint.waitFor();
+    await block.click({button: 'right', position: {x: 8, y: 15}});
+    await page.getByText('Click here').waitFor();
+    // Closing the menu asks for it again.
+    await page.evaluate(() => document.querySelector('.blocklyContextMenu')!.remove());
+    await hint.waitFor();
+    // A quick reader chooses before the tour has looked at the menu.
+    await block.click({button: 'right', position: {x: 8, y: 15}});
+    const place = (await page.getByRole('menuitem', {name: 'Jump to function definition'}).boundingBox())!;
+    await page.mouse.click(place.x + 5, place.y + 5);
+    await page.getByText('Defined here').first().waitFor();
+    assert.deepEqual(await value(page, 'chosen'), ['Jump to function definition']);
+});

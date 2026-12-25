@@ -104,3 +104,9 @@ test('a script names the places of a comparison in both languages and may only c
     assert.deepEqual(ja.at(-1), {op: 'click', target: 'diff.close'});
     for (const place of ['変更前', '変更後', '追加', '削除', '変更']) assert.throws(() => parseTour('クリック ' + place), {problem: 'operation'}, place);
 });
+
+test('a jump needs a sprite and a block', () => {
+    assert.deepEqual(parseTour('ジャンプ ほし 2/a/b'), [{op: 'jump', sprite: 'ほし 2', block: 'a/b'}]);
+    assert.deepEqual(parseTour('jump Star/send'), [{op: 'jump', sprite: 'Star', block: 'send'}]);
+    for (const place of ['', 'Star', '/send', 'Star/', 'code']) assert.throws(() => parseTour('jump ' + place), {problem: 'target'}, place);
+});
