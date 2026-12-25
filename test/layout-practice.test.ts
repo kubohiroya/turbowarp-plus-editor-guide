@@ -117,3 +117,50 @@ test('only arrival from the named source at a different sprite can finish a cros
     assert.equal((await pending).status, 'completed');
     assert.ok(!pane.hasAttribute('data-tw-layout-practice'));
 });
+
+test('arrow waits require the requested kind and visibility, copies require the exact chain', async t => {
+    const {guide, pane, wait, send} = exercise(t);
+    for (const invalid of ['arrowsOn.key', 'arrowsOff', 'delete.key', 'copyBelow.call', 'copyWhole.other.key.call',
+        'copyBelow.call.call', 'copyWhole.call.key.call.call']) assert.equal(layoutRequest(invalid), undefined);
+    const hidden = wait('arrowsOff.function');
+    send('arrowsOn', 'function');
+    send('arrowsOff', 'message');
+    assert.ok(guide.snapshot()?.retry);
+    send('arrowsOff', 'function');
+    assert.equal((await hidden).status, 'completed');
+    const below = wait('copyBelow.call.send');
+    send('copyBelow', 'send', 'call');
+    send('copyBelow', 'call');
+    send('copyWhole', 'call', 'key', 'call', 'send');
+    assert.ok(guide.snapshot()?.retry);
+    send('copyBelow', 'call', 'send');
+    assert.equal((await below).status, 'completed');
+    const whole = wait('copyWhole.call.key.call.send');
+    send('copyWhole', 'key', 'key', 'call', 'send');
+    send('copyWhole', 'call', 'key', 'call');
+    assert.ok(guide.snapshot()?.retry);
+    send('copyWhole', 'call', 'key', 'call', 'send');
+    assert.equal((await whole).status, 'completed');
+    assert.ok(!pane.hasAttribute('data-tw-layout-practice'));
+});
+
+test('deleting two scripts requires both to disappear and undo restores both original positions', async t => {
+    const {guide, pane, points, wait, send} = exercise(t);
+    const pending = wait('delete.key.cloned');
+    points.delete('key');
+    send('delete', 'key', 'cloned');
+    assert.ok(guide.snapshot()?.retry);
+    points.delete('cloned');
+    send('delete', 'key');
+    assert.ok(guide.snapshot());
+    send('delete', 'cloned', 'key');
+    assert.equal((await pending).status, 'completed');
+    assert.ok(!pane.hasAttribute('data-tw-layout-practice'));
+    const undo = wait('restore.cloned.key');
+    points.set('key', {x: 10, y: 0});
+    points.set('cloned', {x: 10, y: 90});
+    await new Promise(resolve => setTimeout(resolve, 160));
+    assert.ok(guide.snapshot());
+    points.get('cloned')!.y = 80;
+    assert.equal((await undo).status, 'completed');
+});
