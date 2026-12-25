@@ -6,6 +6,7 @@ type Point = {x: number; y: number};
 // The lesson supplies block IDs, never selectors, code or arbitrary DOM event names.
 const arities = new Map<string, number>([
     ['escape', -1], ['copy', -3], ['jumpAcross', 2], ['unpinAll', -2],
+    ['lock', 1], ['unlock', 1], ['deleteBlocked', -2],
     ['arrowsOn', 1], ['arrowsOff', 1], ['copyBelow', -2], ['copyWhole', -3], ['delete', -2],
     ['clear', 0], ['cancel', 0], ['hover', 1], ['pin', 1], ['unpin', 1],
     ['jump', 2], ['back', 2], ['toggle', -1], ['marquee', -1], ['exclude', -1],
@@ -48,6 +49,11 @@ function positions(workspace: PointWorkspace, ids: string[]) {
     });
 }
 
+function restored(workspace: PointWorkspace, ids: string[], before: (Point | null)[]) {
+    const now = positions(workspace, ids);
+    return before.every((p, i) => p && now[i] && Math.hypot(p.x - now[i].x, p.y - now[i].y) < 1);
+}
+
 /** Bind the wait to its original pane, including when a jump switches active tabs. */
 export function layoutTarget(current: () => PointWorkspace | undefined, editing: () => string | undefined): GuideTarget {
     let jumpPane: HTMLElement | undefined;
@@ -71,16 +77,14 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
 
                 const check = () => {
                     if (!active()) return;
-                    const now = positions(workspace, saved.ids);
-                    if (saved.before.every((p, i) => p && now[i] && Math.hypot(p.x - now[i].x, p.y - now[i].y) < 1)) {
-                        complete();
-                    }
+                    if (restored(workspace, saved.ids, saved.before)) complete();
                 };
                 const timer = view.setInterval(check, 120);
                 return () => view.clearInterval(timer);
             }
             const measure = action === 'move' || action === 'apply';
-            let before = measure || action === 'delete' ? positions(workspace, ids) : [];
+            const deleting = action === 'delete' || action === 'deleteBlocked';
+            let before = measure || deleting ? positions(workspace, ids) : [];
             // A retry may start from a different position after an unrelated drag.
             const capture = () => {if (active()) before = positions(workspace, ids);};
             const receive = (e: Event) => {
@@ -98,6 +102,7 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
                     if (action === 'hover' || detail?.action !== 'hover') retry();
                     return;
                 }
+                if (action === 'deleteBlocked' && !restored(workspace, ids, before)) return retry();
                 if (action === 'delete') {
                     if (before.some(p => !p) || ids.some(id => workspace.getBlockById?.(id))) return retry();
                     last = {workspace, target, ids, before};
@@ -117,7 +122,7 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
             };
             if (action === 'move') element.addEventListener('mousedown', capture, true);
             if (action === 'jumpAcross') jumpPane = element;
-            const token = action.startsWith('copy') || action === 'delete' ? action + '-' + ++generation : action;
+            const token = action.startsWith('copy') || deleting ? action + '-' + ++generation : action;
             element.setAttribute('data-tw-layout-practice', token);
             element.addEventListener('tw-plus-layout-action', receive);
             return () => {

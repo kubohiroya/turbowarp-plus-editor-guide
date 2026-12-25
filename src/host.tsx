@@ -114,6 +114,35 @@ function keepHelpAccessible(doc: Document) {
 
 export function GuideView({guide, locale = 'en'}: {guide: Guide; locale?: string}) {
     const [snapshot, setSnapshot] = useState(guide.snapshot);
+    const practice = React.useRef<HTMLElement>(null);
+    // Keep the last illustration scrollable above the floating instruction. The
+    // chat already follows its latest message when the log viewport resizes.
+    useLayoutEffect(() => {
+        const prompt = practice.current;
+        if (!prompt || !snapshot?.waiting || snapshot.targetId !== 'code.layout') return;
+        const log = guide.document.querySelector<HTMLElement>('.plus-tutorial-chat:not([hidden]) > [role="log"]');
+        const footer = log?.parentElement?.querySelector('footer');
+        const view = guide.document.defaultView;
+        if (!log || !footer || !view?.ResizeObserver) return;
+        const previous = log.style.marginBottom;
+        const update = () => {
+            const area = footer.getBoundingClientRect();
+            const box = prompt.getBoundingClientRect();
+            const overlap = area.right > box.left && area.left < box.right ? area.top - box.top : 0;
+            log.style.marginBottom = overlap > 0 ? Math.ceil(overlap + 6) + 'px' : previous;
+        };
+        const observer = new view.ResizeObserver(update);
+        observer.observe(prompt);
+        observer.observe(log.parentElement!);
+        observer.observe(footer);
+        view.addEventListener('resize', update);
+        update();
+        return () => {
+            observer.disconnect();
+            view.removeEventListener('resize', update);
+            log.style.marginBottom = previous;
+        };
+    }, [guide, snapshot?.generation, snapshot?.waiting, snapshot?.targetId]);
     useLayoutEffect(() => guide.subscribe(() => setSnapshot(guide.snapshot())), [guide]);
     useLayoutEffect(() => {
         if (!snapshot || snapshot.targetId === 'data.inspector') return;
@@ -138,7 +167,7 @@ export function GuideView({guide, locale = 'en'}: {guide: Guide; locale?: string
     // Keep the full workspace clickable. Escape belongs to the jump's return gesture.
     const inspector = snapshot.targetId === 'data.inspector';
     if ((inspector || snapshot.targetId === 'code.layout') && snapshot.waiting) {
-        return <aside data-layout-practice={inspector ? undefined : ''} data-inspector-practice={inspector ? '' : undefined} aria-live="polite" style={{position: 'fixed', zIndex: 2147483000,
+        return <aside ref={practice} data-layout-practice={inspector ? undefined : ''} data-inspector-practice={inspector ? '' : undefined} aria-live="polite" style={{position: 'fixed', zIndex: 2147483000,
             ...(inspector ? {left: 14} : {right: 14}), bottom: 56, width: 'min(410px, 90vw)', boxSizing: 'border-box', padding: '12px 16px',
             borderRadius: 12, background: '#172d50', color: '#fff', font: '15px/1.6 system-ui',
             boxShadow: '0 3px 14px #0003', pointerEvents: 'none'}}>
