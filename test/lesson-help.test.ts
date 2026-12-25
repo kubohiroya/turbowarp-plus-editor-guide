@@ -27,8 +27,16 @@ test('links preserve anchors, collapse duplicates and exclude unsafe programmati
     assert.deepEqual(lessonReferences([], page), []);
 });
 
+test('editor help uses the current guide for chapters, numbered parts and keyword search', () => {
+    for (const unit of ['chapter_01', 'chapter_11_2', 'chapter_11_3', 'chapter_11_4', 'chapter_11_5',
+        'chapter_16_2', 'keyword-search']) {
+        assert.equal(tutorialManifest(unit),
+            `https://kubohiroya.github.io/turbowarp-plus-guides-editor/talk-lessons/${unit}.json`);
+    }
+});
+
 test('the tutorial identifier selects a known course and can never supply a host or path', () => {
-    for (const [unit, course, file] of [['chapter_01', 'intro', 'chapter_01'], ['keyword-search', 'intro', 'keyword-search'],
+    for (const [unit, course, file] of [
         ['git-snapshot', 'git', 'snapshot'], ['state-design-model', 'state-design', 'model'],
         ['vibe-intro', 'vibe-coding', 'intro'], ['vibe-review-diff', 'vibe-coding', 'review-diff'],
         ['vibe-showcase', 'vibe-coding', 'showcase'],
@@ -36,7 +44,8 @@ test('the tutorial identifier selects a known course and can never supply a host
         assert.equal(tutorialManifest(unit), `https://kubohiroya.github.io/turbowarp-plus-guides-${course}/talk-lessons/${file}.json`);
     }
     for (const id of ['ordinary', 'https://example.org/lesson', 'git-../../edit', 'git-x?test', 'git-%2f', 'git-',
-        'vibe-', 'vibe-../intro', 'vibe-%2f', 'vibe-intro?x', 'vibe-coding']) {
+        'chapter_1', 'chapter_11_', 'chapter_11_0', 'chapter_11_2_3', 'chapter_11_2/evil', 'chapter_11_2?x',
+        'editor-chapter_01', 'intro-chapter_01', 'vibe-', 'vibe-../intro', 'vibe-%2f', 'vibe-intro?x', 'vibe-coding']) {
         assert.equal(tutorialManifest(id), undefined);
     }
 });
