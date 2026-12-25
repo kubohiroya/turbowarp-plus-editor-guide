@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import type {Guide} from './core.ts';
 import {pointBounds, type PointWorkspace} from './point.ts';
-import {parseTour, TourScriptError, type TourMode, type TourPoint, type TourProblem, type TourStep} from './tour-script.ts';
+import {parseTour, TourScriptError, type TourMode, type TourPoint, type TourProblem, type TourSource, type TourStep} from './tour-script.ts';
 import {createTourView} from './tour-view.ts';
 
 interface TourTarget {id: string; isStage?: boolean; getName?(): string}
@@ -14,6 +14,8 @@ export interface TourPorts {
     select(id: string): unknown;
 }
 export interface TourOptions {mode?: TourMode; from?: string;
+    /** Name these hosts and wait for the reader to start, because the link did not come from this site. */
+    outside?: TourSource;
     /** Offered when a movie ends, for example to try the same steps by hand. */
     onTry?: () => void}
 /** Listeners such as a recorder follow `tw-plus-tour` events on the document. */
@@ -68,7 +70,7 @@ function press(element: HTMLElement) {
 /** `movie` plays every line. `together` waits for the reader and lets them do the operations. */
 export function playTour(script: string | readonly TourStep[], ports: TourPorts, options: TourOptions = {}): TourHandle {
     const steps = typeof script === 'string' ? parseTour(script) : script;
-    const {mode = 'movie', from} = options;
+    const {mode = 'movie', from, outside} = options;
     if (from && !steps.some(step => step.op === 'mark' && step.name === from)) throw new TourScriptError('mark');
     const {guide, locale = 'en'} = ports;
     const document = guide.document;
@@ -140,7 +142,8 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
     const operate = async (step: Extract<TourStep, {op: 'type' | 'click'}>) => {
         let place = await find(step.target);
         ui.point(() => rect(step.target));
-        if (mode === 'together' && !skipping) {
+        // Running a project is always the reader's decision, whoever wrote the script.
+        if ((mode === 'together' && !skipping) || step.target === 'editor.greenFlag') {
             ui.task(step.op === 'type' ? (ja ? `「${step.text}」と入力してみよう` : `Type “${step.text}”`) : (ja ? 'ここをクリックしてみよう' : 'Click here'));
             await until<void>(done => {
                 const type = step.op === 'type' ? 'input' : 'click';
@@ -180,6 +183,16 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         ui.cursor('hidden');
     };
     const run = async (): Promise<TourResult> => {
+        if (outside) {
+            const script = outside.script || (ja ? 'リンクに直接書かれたもの' : 'written in the link'), project = outside.project || (ja ? '指定なし' : 'not named');
+            ui.warn(ja ? '公式ではない案内です' : 'This is not an official tour', ja ? [
+                `台本: ${script}`, `作品: ${project}`,
+                'プラとモコのセリフも、リンクを作った人が書いたものです。機能拡張の許可やファイルの保存をすすめられても、作った人を信頼できないときは従わないでください。'
+            ] : [`Script: ${script}`, `Project: ${project}`,
+                'Whoever made the link also wrote what Pura and Moko say. Do not allow an extension or save a file because they ask you to, unless you trust that person.']);
+            await click(ja ? '案内を始める' : 'Start the tour');
+            ui.warn(ja ? '公式ではない案内' : 'Not an official tour');
+        }
         emit({type: 'start'});
         for (const [index, step] of steps.entries()) {
             if (step.op === 'mark') {

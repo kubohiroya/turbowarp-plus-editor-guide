@@ -139,14 +139,37 @@ export async function tourLink({editor, project, script, lang, mode, from}: Tour
     return url.href;
 }
 
-export interface TourRequest {mode: TourMode; from?: string; read(request?: typeof fetch): Promise<string>}
+/** Where a tour comes from, for a reader who is asked before it plays. */
+export interface TourSource {
+    /** Host of the script file. Absent when the link itself carries the script. */
+    script?: string;
+    /** Host of the project. Absent when the link does not name one. */
+    project?: string;
+}
+export interface TourRequest {mode: TourMode; from?: string;
+    /** Set unless this site serves both the script and the project. Anyone could have written such a link. */
+    outside?: TourSource;
+    read(request?: typeof fetch): Promise<string>}
+/** Read the way the editor fetches it: an address without http(s): is taken as a host name. */
+function projectAddress(page: URL) {
+    const value = page.searchParams.get('project_url');
+    if (!value) return;
+    try {return new URL(/^(https?|data):/.test(value) ? value : 'https://' + value, page);} catch {return;}
+}
+
 /** `tour` carries the script itself and `tour_url` names a text file. */
 export function readTourRequest(pageURL: string): TourRequest | undefined {
     const page = new URL(pageURL);
     const code = page.searchParams.get('tour');
     const source = page.searchParams.get('tour_url');
     if (!code && !source) return;
+    let script: URL | undefined;
+    try {if (!code) script = new URL(source!, page);} catch {/* read() reports it. */}
+    const project = projectAddress(page);
+    const own = (url?: URL) => !!url && /^https?:$/.test(url.protocol) && url.origin === page.origin;
+    const ownScript = own(script);
     return {
+        ...(ownScript && own(project) ? {} : {outside: {...(script?.host && {script: script.host}), ...(project?.host && {project: project.host})}}),
         mode: page.searchParams.get('tour_mode') === 'together' ? 'together' : 'movie',
         from: page.searchParams.get('tour_from') || undefined,
         async read(request = fetch) {
@@ -154,7 +177,9 @@ export function readTourRequest(pageURL: string): TourRequest | undefined {
             const url = new URL(source!, page);
             if (url.username || url.password || (url.protocol !== 'https:' && !(url.protocol === 'http:' &&
                 (url.origin === page.origin || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))))) throw new Error('Invalid tour URL');
-            const response = await request(url.href, {credentials: 'omit', referrerPolicy: 'no-referrer'});
+            const response = await request(url.href, {credentials: 'omit', referrerPolicy: 'no-referrer',
+                // A redirect could hand over a script from a site that was not named.
+                redirect: 'error'});
             if (!response.ok) throw new Error('Tour download failed');
             return response.text();
         }

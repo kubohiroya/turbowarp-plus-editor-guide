@@ -68,12 +68,31 @@ test('a script survives a link and an expanding one is refused', async () => {
     await assert.rejects(unpackTour('!!'));
 });
 
+test('only a script and a project from this site play without asking', () => {
+    const outside = (query: Record<string, string>) => readTourRequest(page + '?' + new URLSearchParams(query))!.outside;
+    const project_url = 'https://example.org/samples/a.sb3', tour_url = 'tours/a.txt';
+    assert.equal(outside({project_url, tour_url}), undefined);
+    assert.deepEqual(outside({project_url: 'https://evil.test/a.sb3', tour_url}), {script: 'example.org', project: 'evil.test'});
+    assert.deepEqual(outside({project_url, tour_url: 'https://evil.test/a.txt'}), {script: 'evil.test', project: 'example.org'});
+    // The link's own script wins over a file, so naming an official file beside it changes nothing.
+    assert.deepEqual(outside({project_url, tour_url, tour: 'abc'}), {project: 'example.org'});
+    assert.deepEqual(outside({tour_url}), {script: 'example.org'});
+    // The editor reads these as host names, not as paths on this site.
+    assert.deepEqual(outside({project_url: 'samples/a.sb3', tour_url}), {script: 'example.org', project: 'samples'});
+    assert.deepEqual(outside({project_url: '//evil.test/a.sb3', tour_url})?.project, 'evil.test');
+    assert.ok(outside({project_url: 'data:text/plain,a', tour_url}));
+    assert.ok(outside({project_url: 'https://example.org.evil.test/a', tour_url}));
+    assert.ok(outside({project_url: 'http://example.org/a', tour_url}));
+    assert.ok(outside({project_url: 'https://example.org@evil.test/a', tour_url}));
+    assert.ok(outside({project_url, tour_url: 'https://'}));
+});
+
 test('a script file is read without credentials, over HTTPS', async () => {
     assert.equal(readTourRequest(page + '?project_url=a'), undefined);
     const seen: unknown[] = [];
-    const reply = (async (url: string, init: RequestInit) => {seen.push([url, init.credentials]); return new Response('モコ やあ');}) as typeof fetch;
+    const reply = (async (url: string, init: RequestInit) => {seen.push([url, init.credentials, init.redirect]); return new Response('モコ やあ');}) as typeof fetch;
     assert.equal(await readTourRequest(page + '?tour_url=tours/a.txt')!.read(reply), 'モコ やあ');
-    assert.deepEqual(seen, [['https://example.org/tours/a.txt', 'omit']]);
+    assert.deepEqual(seen, [['https://example.org/tours/a.txt', 'omit', 'error']]);
     for (const url of ['http://other.example/a.txt', 'https://a:b@example.org/a.txt', 'data:text/plain,a']) {
         await assert.rejects(readTourRequest(page + '?tour_url=' + encodeURIComponent(url))!.read(() => assert.fail('no request')));
     }
