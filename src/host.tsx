@@ -15,6 +15,8 @@ import {loadLessonManifest} from './lesson-manifest.js';
 import {inspectorTarget} from './inspector-practice.js';
 import {layoutTarget} from './layout-practice.js';
 import {editorTargets} from './targets.js';
+import {readTourRequest} from './tour-script.js';
+import {playTour, tourErrorText, type TourHandle} from './tour.js';
 export {editorTargets};
 export interface EventPort {on?(event: string, listener: (...args: unknown[]) => void): unknown;
     emit?(event: string): unknown;
@@ -267,6 +269,55 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
         container.remove();
         if (bridge!.guide === guide) {bridge!.guide = null; bridge!.sprites = null; bridge!.next = null;}
     };
+    const showNotice = (text: string) => {
+        const notice = document.createElement('div');
+        notice.setAttribute('role', 'alert'); notice.dataset.twGuideLessonError = 'true';
+        notice.style.cssText = 'position:fixed;right:16px;top:60px;max-width:440px;padding:16px;background:white;color:#222;border:2px solid #7051b5;border-radius:12px;z-index:2147482990;';
+        notice.textContent = text;
+        const close = document.createElement('button'); close.type = 'button';
+        close.textContent = locale.startsWith('ja') ? '閉じる' : 'Close';
+        close.onclick = () => notice.remove(); notice.appendChild(close); document.body.appendChild(notice);
+        disposals.push(() => notice.remove());
+    };
+    const whenProjectLoads = (open: () => void) => {
+        if (runtime?.on && (runtime.off || runtime.removeListener) && !runtime.targets?.some(target => target.isStage)) {
+            const loaded = () => {unsubscribe(); open();};
+            const unsubscribe = () => (runtime.off || runtime.removeListener)!.call(runtime, 'PROJECT_LOADED', loaded);
+            runtime.on('PROJECT_LOADED', loaded);
+            disposals.push(unsubscribe);
+        } else open();
+    };
+    let activeTour: TourHandle | undefined;
+    disposals.push(() => activeTour?.close());
+    const openTour = (request: NonNullable<ReturnType<typeof readTourRequest>>, pageURL: string) => {
+        const script = request.read();
+        // The failure is reported once the project is on screen, not over the loading view.
+        script.catch(() => {});
+        whenProjectLoads(() => void script.then(source => {
+            if (disposed) return;
+            const tour = activeTour = playTour(source, {
+                guide, locale, workspace: () => currentWorkspace(),
+                targets: () => (runtime?.targets || []) as readonly {id: string; isStage?: boolean; getName?(): string}[],
+                editing: () => (vm.getEditingTarget?.() || vm.editingTarget)?.id,
+                select: id => vm.setEditingTarget?.(id)
+            }, {mode: request.mode, from: request.from, onTry: () => {
+                // Reopen the project: a movie leaves the editor where its last step ended.
+                const url = new URL(pageURL);
+                url.searchParams.set('tour_mode', 'together'); url.searchParams.delete('tour_from');
+                document.defaultView!.location.assign(url.href);
+            }});
+            // The green flag also announces PROJECT_STOP_ALL, so only another project ends a tour.
+            if (runtime?.on && (runtime.off || runtime.removeListener)) {
+                for (const event of ['PROJECT_LOADED', 'RUNTIME_DISPOSED']) {
+                    runtime.on(event, tour.close);
+                    void tour.finished.then(() => (runtime.off || runtime.removeListener)!.call(runtime, event, tour.close));
+                }
+            }
+        }).catch(error => {
+            if (disposed) return;
+            showNotice(tourErrorText(error, locale)); onError?.(error);
+        }));
+    };
     const ready = (async () => {
         try {
             if (!manager.isExtensionLoaded(GUIDE_EXTENSION_ID)) await manager.loadExtensionURL(GUIDE_EXTENSION_ID);
@@ -290,6 +341,8 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
             }
             if (!disposed) {
                 const pageURL = document.defaultView?.location.href;
+                const tour = pageURL && readTourRequest(pageURL);
+                if (tour) openTour(tour, pageURL);
                 const source = pageURL && new URL(pageURL).searchParams.get('twPlusLesson');
                 if (source) void loadLessonManifest(source, pageURL!).then(lesson => {
                     if (disposed) return;
@@ -298,25 +351,14 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
                     const open = () => {
                         if (!disposed) bridge.openLesson?.(lesson, {autoEnable});
                     };
-                    if (autoEnable && runtime?.on && (runtime.off || runtime.removeListener) &&
-                        !runtime.targets?.some(target => target.isStage)) {
-                        // A fast manifest can arrive before the initial project. Never import into a transient VM.
-                        const loaded = () => {unsubscribe(); open();};
-                        const unsubscribe = () => (runtime.off || runtime.removeListener)!.call(runtime, 'PROJECT_LOADED', loaded);
-                        runtime.on('PROJECT_LOADED', loaded);
-                        disposals.push(unsubscribe);
-                    } else open();
+                    // A fast manifest can arrive before the initial project. Never import into a transient VM.
+                    if (autoEnable) whenProjectLoads(open);
+                    else open();
                 }).catch(error => {
                     if (disposed) return;
-                    const notice = document.createElement('div');
-                    notice.setAttribute('role', 'alert'); notice.dataset.twGuideLessonError = 'true';
-                    notice.style.cssText = 'position:fixed;right:16px;top:60px;max-width:440px;padding:16px;background:white;color:#222;border:2px solid #7051b5;border-radius:12px;z-index:2147482990;';
-                    notice.textContent = locale.startsWith('ja') ? '講座を開けませんでした。教材のURLと接続を確認して、ページを開き直してください。' :
-                        'The lesson could not be opened. Check the lesson URL and connection, then reload this page.';
-                    const close = document.createElement('button'); close.type = 'button';
-                    close.textContent = locale.startsWith('ja') ? '閉じる' : 'Close';
-                    close.onclick = () => notice.remove(); notice.appendChild(close); document.body.appendChild(notice);
-                    disposals.push(() => notice.remove()); onError?.(error);
+                    showNotice(locale.startsWith('ja') ? '講座を開けませんでした。教材のURLと接続を確認して、ページを開き直してください。' :
+                        'The lesson could not be opened. Check the lesson URL and connection, then reload this page.');
+                    onError?.(error);
                 });
             }
             return !disposed;

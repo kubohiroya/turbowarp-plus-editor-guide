@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: MPL-2.0
+import assert from 'node:assert/strict';
+import test, {type TestContext} from 'node:test';
+import {build} from 'esbuild';
+import {chromium, type BrowserContextOptions} from '@playwright/test';
+
+// A search field that redraws its results and a block that exists only once its sprite is open.
+async function editor(t: TestContext, options: BrowserContextOptions = {}) {
+    for (const flag of ['E2E_HEADED', 'E2E_NATIVE', 'TW_PLUS_NATIVE_INPUT']) assert.notEqual(process.env[flag], '1');
+    const bundle = await build({stdin: {resolveDir: process.cwd(), loader: 'ts', contents: `
+        import {Guide} from './src/core.ts';
+        import {editorTargets} from './src/targets.ts';
+        import {playTour} from './src/tour.ts';
+        const pane = document.querySelector('main'), field = document.querySelector('input'), list = document.querySelector('ul');
+        const workspace = {getInjectionDiv:()=>pane, getBlockById:id=>{const g=pane.querySelector('[data-id="'+id+'"]');return g&&{getSvgRoot:()=>g};}};
+        const guide = new Guide(document);
+        for (const target of editorTargets(document, () => workspace)) guide.register(target);
+        window.editing = 'star'; window.events = []; window.clicks = 0;
+        document.addEventListener('tw-plus-tour', event => window.events.push(event.detail.name || event.detail.type));
+        field.addEventListener('input', () => {list.innerHTML = field.value === 'Score' ? '<li class="tw-project-search__option">Stage</li>' : '';});
+        list.addEventListener('click', () => {window.clicks++; select('stage');});
+        const select = id => {window.editing = id; pane.innerHTML = '<svg width="300" height="200"><g data-id="' + id + '-score"><path class="blocklyPath" d="M20 20h90v30h-90Z"/></g></svg>';};
+        window.play = (script, options) => {window.tour = playTour(script, {guide, locale: 'en', workspace: () => workspace,
+            targets: () => [{id:'stage',isStage:true},{id:'star',getName:()=>'Star'}], editing: () => window.editing, select},
+            {...options, onTry: () => {window.tried = true;}}); window.tour.finished.then(value => {window.result = value;});};
+    `}, bundle: true, write: false, platform: 'browser'});
+    const browser = await chromium.launch({headless: true});
+    t.after(() => browser.close());
+    const context = await browser.newContext({viewport: {width: 1100, height: 700}, reducedMotion: 'reduce', ...options});
+    const page = await context.newPage();
+    await page.route(/^https:/, route => route.abort());
+    await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}main{position:absolute;top:120px;left:0;width:350px;height:400px}</style>' +
+        '<input type="search" aria-label="Search project"><ul></ul><main></main>');
+    await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    return page;
+}
+const script = `moko Two points?
+pura @search Search for Score
+mark search
+type search Score
+click result
+mark found
+pura @Stage/stage-score Here it is`;
+const value = (page: Awaited<ReturnType<typeof editor>>, name: string) => page.evaluate(key => (window as any)[key], name);
+const play = (page: Awaited<ReturnType<typeof editor>>, text: string, options = {}) =>
+    page.evaluate(([source, chosen]) => (window as any).play(source, chosen), [text, options] as const);
+
+test('a movie operates the editor, reports its marks and offers a try', async t => {
+    const page = await editor(t);
+    await play(page, script);
+    await page.getByRole('button', {name: 'Try it yourself'}).waitFor();
+    assert.deepEqual(await value(page, 'events'), ['start', 'step', 'step', 'search', 'step', 'step', 'found', 'step', 'end']);
+    assert.equal(await value(page, 'clicks'), 1);
+    assert.equal(await page.locator('.bubble .said').textContent(), 'Here it is');
+    const mark = await page.locator('[data-tw-guide-point]').boundingBox(), block = await page.locator('.blocklyPath').boundingBox();
+    assert.ok(mark && block && Math.abs(mark.x + 5 - block.x) < 1 && Math.abs(mark.y + 5 - block.y) < 1);
+    // Offline, the names stand in for the pictures.
+    assert.deepEqual(await page.locator('.actor').allTextContents(), ['Pura', 'Moko']);
+    await page.getByRole('button', {name: 'Try it yourself'}).click();
+    await page.waitForFunction(() => (window as any).result === 'ended');
+    assert.equal(await value(page, 'tried'), true);
+    assert.equal(await page.locator('[data-tw-guide-tour]').count(), 0);
+});
+
+test('together waits for real input, and leaves the editor usable', async t => {
+    const page = await editor(t);
+    await play(page, script, {mode: 'together'});
+    await page.getByRole('button', {name: 'Next'}).click();
+    const task = page.locator('.task');
+    await task.getByText('Type “Score”').waitFor();
+    await page.locator('input').evaluate((input: HTMLInputElement) => {input.value = 'Score'; input.dispatchEvent(new Event('input', {bubbles: true}));});
+    await page.waitForTimeout(300);
+    assert.equal(await task.textContent(), 'Type “Score”');
+    await page.locator('input').fill('');
+    await page.locator('input').click();
+    await page.keyboard.type('Score');
+    await task.getByText('Click here').waitFor();
+    await page.locator('li').evaluate((item: HTMLElement) => {item.outerHTML = item.outerHTML;});
+    await page.locator('li').click();
+    await page.locator('.bubble .said', {hasText: 'Here it is'}).waitFor({state: 'attached'});
+    await page.getByRole('button', {name: 'End tour'}).click();
+    await page.waitForFunction(() => (window as any).result);
+    assert.equal(await page.locator('[data-tw-guide-tour]').count(), 0);
+});
+
+test('starting at a mark rebuilds the editor without the conversation', async t => {
+    const page = await editor(t);
+    await play(page, script, {from: 'found'});
+    await page.locator('.bubble .said', {hasText: 'Here it is'}).waitFor({state: 'attached'});
+    assert.deepEqual([await value(page, 'editing'), await page.locator('input').inputValue()], ['stage', 'Score']);
+    assert.deepEqual((await value(page, 'events')).slice(0, 5), ['start', 'search', 'step', 'step', 'found']);
+    await page.evaluate(() => (window as any).tour.close());
+    assert.equal(await page.locator('[data-tw-guide-tour]').count(), 0);
+    await assert.rejects(play(page, script, {from: 'nowhere'}), /mark/);
+    assert.equal(await page.locator('[data-tw-guide-tour]').count(), 0);
+});
+
+test('a missing place ends the tour with an explanation', async t => {
+    const page = await editor(t);
+    await play(page, 'open Star\npura @Star/gone Hello');
+    await page.locator('.bubble .said', {hasText: 'I cannot find the next place'}).waitFor({state: 'attached', timeout: 12000});
+    assert.equal((await value(page, 'events')).at(-1), 'error');
+    await page.getByRole('button', {name: 'End tour'}).click();
+    await page.waitForFunction(() => (window as any).result === 'failed');
+});
+
+test('the pointer stays above results that open in the top layer', async t => {
+    const page = await editor(t);
+    await page.evaluate(() => {
+        const list = document.querySelector('ul')!;
+        list.popover = 'manual';
+        document.querySelector('input')!.addEventListener('input', () => {if (!list.matches(':popover-open')) list.showPopover();});
+    });
+    await play(page, 'type search Score\npura @result Here');
+    await page.getByRole('button', {name: 'Try it yourself'}).waitFor();
+    // The pointer ignores the mouse, so ask what is painted on top with that switched off.
+    assert.equal(await page.evaluate(() => {
+        const mark = document.querySelector('[data-tw-guide-tour]')!.shadowRoot!.querySelector<HTMLElement>('[data-tw-guide-point]')!;
+        const box = mark.getBoundingClientRect();
+        mark.style.pointerEvents = 'auto';
+        return document.elementFromPoint(box.x + 1, box.y + box.height / 2)?.hasAttribute('data-tw-guide-tour');
+    }), true);
+});
+
+test('a phone moves to a place beyond the edge of its screen', async t => {
+    const page = await editor(t, {viewport: {width: 390, height: 600}, hasTouch: true, isMobile: true});
+    await page.locator('main').evaluate(pane => {pane.style.left = '600px'; document.body.style.minWidth = '1024px';});
+    await play(page, 'open Star\npura @Star/star-score Over here');
+    await page.getByRole('button', {name: 'Try it yourself'}).waitFor();
+    assert.equal(await page.evaluate(() => {
+        const {left, width} = document.querySelector('.blocklyPath')!.getBoundingClientRect(), view = visualViewport!;
+        const centre = left + width / 2 - view.offsetLeft;
+        return centre > 0 && centre < view.width;
+    }), true);
+});
+
+test('the pair stays inside a narrow screen and off the place it points at', async t => {
+    const page = await editor(t, {viewport: {width: 390, height: 600}, hasTouch: true, isMobile: true});
+    await play(page, 'open Star\npura @Star/star-score Here is the block');
+    await page.getByRole('button', {name: 'Try it yourself'}).waitFor();
+    for (const selector of ['.bubble', '.actors', '.bar']) {
+        const box = await page.locator(selector).boundingBox();
+        assert.ok(box && box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 600, selector);
+    }
+    const block = await page.locator('.blocklyPath').boundingBox(), bubble = await page.locator('.bubble').boundingBox();
+    assert.ok(block!.y + block!.height < bubble!.y);
+});

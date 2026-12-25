@@ -18,6 +18,7 @@ const editor = (l: Record<string, string>, split = false) => `
     <div class="menu-bar_file-group_x">${menu(l.file)}${menu(l.edit)}${menu(l.code)}</div>
     <input class="input_input-form_x tw-info-menu__project-title-field">
     <input type="search" aria-label="${l.search}">
+    ${'<div class="tw-project-search__option"></div>'.repeat(9)}
     <button class="editor_stageLauncherAction_x">${l.run}</button>
     <div data-gui-stage></div><div data-tab-panel-id="lesson-source"></div>
     <div class="editor_stageLauncherMenu_x"><button class="tw-icon-menu__trigger"></button></div>
@@ -55,7 +56,7 @@ function resolveAll(t: TestContext, html: string) {
 for (const [locale, labels] of [['ja', ja], ['en', en]] as const) {
     test(`every editor target resolves to exactly one element (${locale})`, t => {
         const {resolved} = resolveAll(t, editor(labels));
-        assert.equal(Object.keys(resolved).length, 37);
+        assert.equal(Object.keys(resolved).length, 46);
         for (const [id, found] of Object.entries(resolved)) assert.equal(found.length, 1, id);
         assert.equal(resolved['editor.editMenu']![0]!.textContent, labels.edit);
         assert.equal(resolved['editor.codeMenu']![0]!.textContent, labels.code);

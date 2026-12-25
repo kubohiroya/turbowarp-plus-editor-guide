@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: MPL-2.0
+import type {Guide} from './core.ts';
+import {pointBounds, type PointWorkspace} from './point.ts';
+import {parseTour, TourScriptError, type TourMode, type TourPoint, type TourProblem, type TourStep} from './tour-script.ts';
+import {createTourView} from './tour-view.ts';
+
+interface TourTarget {id: string; isStage?: boolean; getName?(): string}
+export interface TourPorts {
+    guide: Guide;
+    locale?: string;
+    workspace(): PointWorkspace | undefined;
+    targets(): readonly TourTarget[];
+    editing(): string | undefined;
+    select(id: string): unknown;
+}
+export interface TourOptions {mode?: TourMode; from?: string;
+    /** Offered when a movie ends, for example to try the same steps by hand. */
+    onTry?: () => void}
+/** Listeners such as a recorder follow `tw-plus-tour` events on the document. */
+export type TourEvent = {type: 'start' | 'end' | 'stop' | 'error'} | {type: 'step'; index: number} | {type: 'mark'; name: string};
+export type TourResult = 'ended' | 'stopped' | 'failed';
+export interface TourHandle {finished: Promise<TourResult>; close(): void}
+
+const lookFor = 8000;
+class Missing extends Error {}
+class Stopped extends Error {}
+
+const problems: Record<TourProblem, [string, string]> = {
+    command: ['知らない命令です', 'Unknown command'],
+    target: ['場所の名前が正しくありません', 'The name of the place is not valid'],
+    operation: ['この場所は、案内から操作できません', 'A tour cannot operate this control'],
+    text: ['文字が足りません', 'Some text is missing'],
+    seconds: ['秒数は、0より大きく60以下にしてください', 'Use more than 0 and at most 60 seconds'],
+    mark: ['印の名前がないか、重なっています', 'The mark is missing or used twice'],
+    'too-long': ['台本が長すぎます', 'The script is too long'],
+    empty: ['台本が空です', 'The script is empty']
+};
+export function tourErrorText(error: unknown, locale = 'en') {
+    const ja = locale.startsWith('ja');
+    if (error instanceof TourScriptError) {
+        const detail = problems[error.problem][ja ? 0 : 1];
+        if (ja) return `案内の台本を読めませんでした（${error.line ? error.line + '行目: ' : ''}${detail}）。`;
+        return `The tour script could not be read (${error.line ? `line ${error.line}: ` : ''}${detail}).`;
+    }
+    return ja ? '案内を開けませんでした。リンクと通信状態を確認してください。' :
+        'The tour could not be opened. Check the link and your connection.';
+}
+
+/** React keeps its own copy of an input's value, so set it the way a browser does. */
+function setValue(input: HTMLInputElement, value: string) {
+    const view = input.ownerDocument.defaultView!;
+    Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new view.Event('input', {bubbles: true}));
+}
+function press(element: HTMLElement) {
+    const view = element.ownerDocument.defaultView!;
+    const rect = element.getBoundingClientRect();
+    const at = {bubbles: true, cancelable: true, composed: true, button: 0,
+        clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2};
+    const Pointer = view.PointerEvent || view.MouseEvent;
+    element.dispatchEvent(new Pointer('pointerdown', at));
+    element.dispatchEvent(new view.MouseEvent('mousedown', at));
+    element.dispatchEvent(new Pointer('pointerup', at));
+    element.dispatchEvent(new view.MouseEvent('mouseup', at));
+    element.click();
+}
+
+/** `movie` plays every line. `together` waits for the reader and lets them do the operations. */
+export function playTour(script: string | readonly TourStep[], ports: TourPorts, options: TourOptions = {}): TourHandle {
+    const steps = typeof script === 'string' ? parseTour(script) : script;
+    const {mode = 'movie', from} = options;
+    if (from && !steps.some(step => step.op === 'mark' && step.name === from)) throw new TourScriptError('mark');
+    const {guide, locale = 'en'} = ports;
+    const document = guide.document;
+    const ja = locale.startsWith('ja');
+    const abort = new AbortController();
+    const {signal} = abort;
+    const ui = createTourView(document, locale, () => abort.abort());
+    const emit = (event: TourEvent) => document.dispatchEvent(new (document.defaultView!.CustomEvent)('tw-plus-tour', {detail: event}));
+    const until = <T>(start: (done: (value: T) => void) => () => void) => new Promise<T>((resolve, reject) => {
+        if (signal.aborted) {reject(new Stopped()); return;}
+        let cleanup = () => {};
+        const stop = () => {cleanup(); reject(new Stopped());};
+        signal.addEventListener('abort', stop, {once: true});
+        cleanup = start(value => {cleanup(); signal.removeEventListener('abort', stop); resolve(value);});
+    });
+    const sleep = (ms: number) => until<void>(done => {const timer = setTimeout(done, ms); return () => clearTimeout(timer);});
+    const sprite = (name: string) => {
+        const found = ports.targets().filter(target => target.isStage ? ['ステージ', 'Stage', '_stage_'].includes(name) : target.getName?.() === name);
+        return found.length === 1 ? found[0] : undefined;
+    };
+    const rect = (point: TourPoint) => {
+        if (typeof point === 'string') return pointBounds(guide, {point, practiceId: ''}, ports.workspace());
+        const target = sprite(point.sprite);
+        return target && pointBounds(guide, {point: {block: point.block}, practiceId: target.id}, ports.workspace(), ports.editing());
+    };
+    const control = (id: string) => {
+        const found = guide.resolveTarget(id);
+        return 'element' in found ? found.element : undefined;
+    };
+    /** Panels and results appear a moment after the step that opens them. */
+    const find = async (point: TourPoint) => {
+        let centred = false;
+        for (const end = Date.now() + lookFor; ;) {
+            const found = rect(point);
+            if (found) {
+                ui.look(found);
+                return rect(point) || found;
+            }
+            if (Date.now() >= end) throw new Missing();
+            // Blockly pans its own surface; scrolling the page to a block would shift it.
+            if (typeof point === 'object' && !centred && sprite(point.sprite)?.id === ports.editing() && ports.workspace()?.getBlockById?.(point.block)) {
+                centred = true;
+                ports.workspace()?.centerOnBlock?.(point.block);
+            } else if (typeof point === 'string' && point !== 'code.workspace') control(point)?.scrollIntoView?.({block: 'nearest', inline: 'nearest'});
+            await sleep(60);
+        }
+    };
+    const click = (label: string) => until<void>(done => {
+        ui.buttons([{label, primary: true, run: () => done()}]);
+        return () => ui.buttons();
+    });
+
+    let skipping = Boolean(from);
+    let ended = false;
+    const say = async (step: Extract<TourStep, {op: 'say'}>, next?: TourStep) => {
+        if (step.point) await find(step.point);
+        const {point} = step;
+        ui.point(point ? () => rect(point) : undefined);
+        ui.speaker(step.actor, step.text);
+        const characters = Array.from(step.text);
+        for (let count = ui.still() ? characters.length : 1; count <= characters.length; count++) {
+            ui.reveal(step.text, characters.slice(0, count).join('').length);
+            await sleep(42);
+        }
+        // An operation keeps the last line on screen, so there is nothing to confirm before it.
+        if (mode === 'movie') await sleep(900 + characters.length * 35);
+        else if (next && next.op !== 'click' && next.op !== 'type') await click(ja ? '次へ' : 'Next');
+    };
+    const operate = async (step: Extract<TourStep, {op: 'type' | 'click'}>) => {
+        let place = await find(step.target);
+        ui.point(() => rect(step.target));
+        if (mode === 'together' && !skipping) {
+            ui.task(step.op === 'type' ? (ja ? `「${step.text}」と入力してみよう` : `Type “${step.text}”`) : (ja ? 'ここをクリックしてみよう' : 'Click here'));
+            await until<void>(done => {
+                const type = step.op === 'type' ? 'input' : 'click';
+                const check = (event: Event) => {
+                    // A redrawn list replaces its elements, so look the control up again each time.
+                    const element = control(step.target);
+                    if (!event.isTrusted || !element || !event.composedPath().includes(element)) return;
+                    if (step.op === 'type' && (element as HTMLInputElement).value.trim() !== step.text) return;
+                    done();
+                };
+                document.addEventListener(type, check, true);
+                return () => document.removeEventListener(type, check, true);
+            });
+            ui.task();
+            return;
+        }
+        if (!skipping) {
+            ui.cursor('up', place);
+            await sleep(ui.still() ? 200 : 650);
+            place = await find(step.target);
+            ui.cursor('down', place);
+            await sleep(130);
+            ui.cursor('up', place);
+        }
+        const element = control(step.target);
+        if (!element) throw new Missing();
+        if (step.op === 'click') press(element);
+        else {
+            if (!(element instanceof document.defaultView!.HTMLInputElement)) throw new Missing();
+            element.focus({preventScroll: true});
+            const characters = Array.from(step.text);
+            for (let count = skipping ? characters.length : 1; count <= characters.length; count++) {
+                setValue(element, characters.slice(0, count).join(''));
+                if (!skipping) await sleep(160);
+            }
+        }
+        ui.cursor('hidden');
+    };
+    const run = async (): Promise<TourResult> => {
+        emit({type: 'start'});
+        for (const [index, step] of steps.entries()) {
+            if (step.op === 'mark') {
+                if (step.name === from) skipping = false;
+                emit({type: 'mark', name: step.name});
+                continue;
+            }
+            // Before the starting mark only the operations matter: they rebuild the state of the editor.
+            if (skipping && (step.op === 'say' || step.op === 'wait')) continue;
+            emit({type: 'step', index});
+            if (step.op === 'say') await say(step, steps.slice(index + 1).find(item => item.op !== 'mark'));
+            else if (step.op === 'wait') await sleep(step.seconds * 1000);
+            else if (step.op === 'open') {
+                const target = sprite(step.sprite);
+                if (!target) throw new Missing();
+                await ports.select(target.id);
+                await sleep(skipping ? 100 : 400);
+            } else {
+                await operate(step);
+                await sleep(skipping ? 100 : 450);
+            }
+        }
+        ended = true;
+        emit({type: 'end'});
+        if (mode === 'movie' && options.onTry) await click(ja ? '自分でやってみる' : 'Try it yourself').then(options.onTry);
+        else await until<void>(() => () => {});
+        return 'ended';
+    };
+    const finished = run().catch(async (error): Promise<TourResult> => {
+        if (error instanceof Stopped) {
+            if (!ended) emit({type: 'stop'});
+            return ended ? 'ended' : 'stopped';
+        }
+        emit({type: 'error'});
+        ui.point(); ui.task(); ui.cursor('hidden');
+        const text = ja ? '案内する場所が見つからないので、ここで終わるね。' : 'I cannot find the next place, so the tour ends here.';
+        ui.speaker('pura', text); ui.reveal(text, text.length);
+        if (!(error instanceof Missing)) console.error(error);
+        await until<void>(() => () => {}).catch(() => {});
+        return 'failed';
+    }).finally(() => ui.dispose());
+    return {finished, close: () => abort.abort()};
+}
