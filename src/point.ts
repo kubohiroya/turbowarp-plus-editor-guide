@@ -7,7 +7,10 @@ export interface PointBinding {point: GuidePoint; practiceId: string; prefix?: s
 interface BlockPort {
     getRelativeToSurfaceXY?(): {x: number; y: number};
     getHeightWidth?(): {height: number; width: number};
-    getParent?(): unknown;
+    id?: string;
+    getParent?(): BlockPort | null;
+    getNextBlock?(): BlockPort | null;
+    isDeletable?(): boolean;
     getSvgRoot?(): SVGElement | null;
     getInputTargetBlock?(name: string): BlockPort | null;
 }
