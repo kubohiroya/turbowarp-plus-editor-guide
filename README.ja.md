@@ -158,7 +158,7 @@ Joyride 3.2.0と共有React 16.14を使用します。GUIの内部モジュー�
 
 ## 自由配置で操作の結果を待つ
 
-対象に `code.layout` を指定し、Code Views が操作を通知するまで待ちます。練習を開いたコード領域の結果だけを照合します。
+対象に `code.layout` を指定します。練習を開いたコード領域で、操作の通知やブロックの接続・位置を照合します。
 
 | 操作の指定例 | 会話が進む条件 |
 | --- | --- |
@@ -169,6 +169,9 @@ Joyride 3.2.0と共有React 16.14を使用します。GUIの内部モジュー�
 | `event:lock.key` / `event:unlock.key` | ハット `key` の変更をロックする、または解除する。自動配置中の固定とは別の操作。 |
 | `event:arrowsOff.reference` / `event:arrowsOn.reference` | 拡張ブロックの参照矢印を隠す、または表示する。 |
 | `event:deleteBlocked.def.cloned` | 指定した二本の削除が取り消され、警告を閉じた時点で両方が元の位置に戻っている。 |
+| `event:detach.key.position.call.send.cloned` / `event:rejoin.key.position.call.send.cloned` | 修飾キーを押さずに二番目のブロックから下を外し、その後、元の順につなぎ直す。末尾のIDは動かさない別の一本を表す。 |
+| `event:moveFrom.position.key.cloned` | `position` からShiftを押してドラッグし、`key` と `cloned` を同じ向きに同じ距離だけ動かす。 |
+| `event:deleteUnlocked.key.cloned` / `event:restoreUnlocked.key.cloned` | 選んだ二本のうち、ロック中の `key` を残して `cloned` を削除する。復元後も錠が残り、二本とも元の位置にある。 |
 
 コピー先の名前には文字・数字・ハイフンを使えます。コピーと一括解除ではスクリプトの指定順は問いません。これらの操作を使う教材は、対応する Code Views と Guide を Plus Editor に組み込んでから配信します。切り戻すときは先に教材を従来の操作だけを使う版へ戻します。
 

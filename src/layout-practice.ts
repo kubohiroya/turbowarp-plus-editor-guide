@@ -6,6 +6,7 @@ type Point = {x: number; y: number};
 // The lesson supplies block IDs, never selectors, code or arbitrary DOM event names.
 const arities = new Map<string, number>([
     ['escape', -1], ['copy', -3], ['jumpAcross', 2], ['unpinAll', -2],
+    ['detach', -4], ['rejoin', -4], ['moveFrom', 3], ['deleteUnlocked', 2], ['restoreUnlocked', 2],
     ['cut', 1], ['restoreCut', 1], ['copyLocked', 1],
     ['lock', 1], ['unlock', 1], ['deleteBlocked', -2],
     ['arrowsOn', 1], ['arrowsOff', 1], ['copyBelow', -2], ['copyWhole', -3], ['delete', -2],
@@ -79,23 +80,91 @@ function connected(workspace: PointWorkspace, saved: Chain, cut: boolean) {
     return above?.getNextBlock?.() === below && below.getParent?.() === above;
 }
 
+// A detached suffix is still one chain, headed by the block that the learner dragged.
+function intact(workspace: PointWorkspace, ids: string[]) {
+    const blocks = ids.map(id => workspace.getBlockById?.(id));
+    return blocks.every((block, i) => block && block.getParent?.() === (blocks[i - 1] ?? null) &&
+        block.getNextBlock?.() === (blocks[i + 1] ?? null));
+}
+
+function pressed(event: MouseEvent, id: string) {
+    return (event.target as Element | null)?.closest?.('[data-id]')?.getAttribute('data-id') === id;
+}
+
+function mixedLock(workspace: PointWorkspace, ids: string[], deleted: boolean) {
+    const other = workspace.getBlockById?.(ids[1]);
+    return workspace.getBlockById?.(ids[0])?.isDeletable?.() === false &&
+        (deleted ? !other : other?.isDeletable?.() === true);
+}
+
 /** Bind the wait to its original pane, including when a jump switches active tabs. */
 export function layoutTarget(current: () => PointWorkspace | undefined, editing: () => string | undefined): GuideTarget {
     let jumpPane: HTMLElement | undefined;
     let generation = 0;
     let lastCut: {workspace: PointWorkspace; target?: string; chain: Chain} | undefined;
-    let last: {workspace: PointWorkspace; target?: string; ids: string[]; before: (Point | null)[]} | undefined;
+    let split: {workspace: PointWorkspace; target?: string; ids: string[]; before: (Point | null)[]} | undefined;
+    let last: {mixed?: boolean; workspace: PointWorkspace; target?: string; ids: string[]; before: (Point | null)[]} | undefined;
     return {
         id: 'code.layout', label: '自由配置 / Free layout',
         resolve: () => jumpPane || current()?.getInjectionDiv?.() || null,
         accepts: event => Boolean(layoutRequest(event)),
         observe(element, event, complete, retry) {
-            const request = layoutRequest(event)!;
-            const {action, ids} = request;
+            const instruction = layoutRequest(event)!;
+            const {action, ids: args} = instruction;
+            // Code Views reports moved roots and deleted roots, not the handle or protected script.
+            const moving = action === 'move' || action === 'moveFrom';
+            const ids = action === 'moveFrom' ? args.slice(1) : args;
+            const request = action === 'moveFrom' ? layoutRequest('move.' + ids.join('.'))! : instruction;
             const workspace = current()!;
             const target = editing();
             const active = () => current() === workspace && editing() === target;
             const view = element.ownerDocument.defaultView!;
+            if (action === 'detach' || action === 'rejoin') {
+                const stack = ids.slice(0, -1);
+                // Expected main chain in order, followed by the companion that must stay put.
+                const roots = [ids[0], ids[ids.length - 1]];
+                if (action === 'rejoin') {
+                    const saved = split;
+                    if (!saved || saved.workspace !== workspace || saved.target !== target ||
+                        saved.ids.length !== ids.length || !ids.every((id, i) => saved.ids[i] === id)) return;
+                    const timer = view.setInterval(() => {
+                        if (!active() || !intact(workspace, stack) || !restored(workspace, roots, saved.before)) return;
+                        split = undefined;
+                        complete();
+                    }, 120);
+                    return () => view.clearInterval(timer);
+                }
+                split = undefined;
+                let start: {x: number; y: number; valid: boolean; before: (Point | null)[]} | undefined;
+                let timer: number | undefined;
+                const down = (e: MouseEvent) => {
+                    if (!active() || e.button !== 0) return;
+                    const valid = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && pressed(e, ids[1]) &&
+                        intact(workspace, stack);
+                    start = {x: e.clientX, y: e.clientY, valid, before: positions(workspace, roots)};
+                };
+                const up = (e: MouseEvent) => {
+                    const drag = start;
+                    start = undefined;
+                    if (!drag || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+                    // Check after Blockly has ended the gesture and made its final connections.
+                    view.clearTimeout(timer);
+                    timer = view.setTimeout(() => {
+                        if (!active()) return;
+                        if (!drag.valid || !intact(workspace, [ids[0]]) || !intact(workspace, stack.slice(1)) ||
+                            !restored(workspace, roots, drag.before)) return retry();
+                        split = {workspace, target, ids, before: drag.before};
+                        complete();
+                    }, 60);
+                };
+                element.addEventListener('mousedown', down, true);
+                view.addEventListener('mouseup', up, true);
+                return () => {
+                    element.removeEventListener('mousedown', down, true);
+                    view.removeEventListener('mouseup', up, true);
+                    view.clearTimeout(timer);
+                };
+            }
             if (action === 'restoreCut') {
                 const saved = lastCut;
                 if (!saved || saved.workspace !== workspace || saved.target !== target || saved.chain.id !== ids[0]) return;
@@ -107,25 +176,42 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
                 }, 120);
                 return () => view.clearInterval(timer);
             }
-            if (action === 'restore') {
+            if (action === 'restore' || action === 'restoreUnlocked') {
                 const saved = last;
                 if (!saved || saved.workspace !== workspace || saved.target !== target ||
-                    ids.length !== saved.ids.length || ids.some(id => !saved.ids.includes(id))) return;
+                    Boolean(saved.mixed) !== (action === 'restoreUnlocked') || ids.length !== saved.ids.length ||
+                    ids.some((id, i) => saved.mixed ? saved.ids[i] !== id : !saved.ids.includes(id))) return;
 
                 const check = () => {
                     if (!active()) return;
-                    if (restored(workspace, saved.ids, saved.before)) complete();
+                    if (restored(workspace, saved.ids, saved.before) && (!saved.mixed || mixedLock(workspace, ids, false))) {
+                        if (saved.mixed) last = undefined;
+                        complete();
+                    }
                 };
                 const timer = view.setInterval(check, 120);
                 return () => view.clearInterval(timer);
             }
             const original = action === 'cut' || action === 'copyLocked' ? chain(workspace, ids[0]) : undefined;
             if (action === 'cut') lastCut = undefined;
-            const measure = action === 'move' || action === 'apply';
+            const measure = moving || action === 'apply';
+            const mixed = action === 'deleteUnlocked';
+            let handle: Chain | undefined;
+            const lockedBefore = mixed && mixedLock(workspace, ids, false);
+            const selectedPair = () => ids.every(id =>
+                workspace.getBlockById?.(id)?.getSvgRoot?.()?.classList.contains('tw-plus-script-selected'));
+            let pairSelected = mixed && selectedPair();
             const deleting = action === 'delete' || action === 'deleteBlocked';
-            let before = measure || deleting ? positions(workspace, ids) : [];
+            let before = measure || deleting || mixed ? positions(workspace, ids) : [];
             // A retry may start from a different position after an unrelated drag.
-            const capture = () => {if (active()) before = positions(workspace, ids);};
+            const capture = (e: MouseEvent) => {
+                if (!active()) return;
+                before = positions(workspace, ids);
+                if (action === 'moveFrom') {
+                    handle = e.button === 0 && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && pressed(e, args[0]) ?
+                        chain(workspace, args[0]) : undefined;
+                }
+            };
             const receive = (e: Event) => {
                 if (e.target !== element) return;
                 const detail = (e as CustomEvent).detail;
@@ -135,6 +221,17 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
                     return;
                 }
                 if (!active()) return;
+                if (mixed) {
+                    if (detail?.action === 'hover') return;
+                    if (detail?.action !== 'delete') {
+                        pairSelected = selectedPair();
+                        return retry();
+                    }
+                    if (!pairSelected || !lockedBefore || !Array.isArray(detail.ids) || detail.ids.length !== 1 || detail.ids[0] !== ids[1] ||
+                        !before[1] || !mixedLock(workspace, ids, true) || !restored(workspace, [ids[0]], [before[0]])) return retry();
+                    last = {workspace, target, ids, before, mixed: true};
+                    return complete();
+                }
                 if (!request.matches(detail)) {
                     // Landing is an intermediate step when the instruction asks for Escape.
                     if (action === 'back' && detail?.action === 'jump' && request.matches({...detail, action})) return;
@@ -152,12 +249,14 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
                     if (before.some(p => !p) || ids.some(id => workspace.getBlockById?.(id))) return retry();
                     last = {workspace, target, ids, before};
                 }
+                if (action === 'moveFrom' && (!handle || handle.above !== ids[0] ||
+                    !connected(workspace, handle, false))) return retry();
                 if (measure) {
                     const now = positions(workspace, ids);
                     const offsets = before.map((p, i) => p && now[i] && {x: now[i].x - p.x, y: now[i].y - p.y});
                     const first = offsets[0];
                     if (!first || offsets.some(p => !p) || !offsets.some(p => p && Math.hypot(p.x, p.y) >= 1) ||
-                        (action === 'move' && offsets.some(p => p && Math.hypot(p.x - first.x, p.y - first.y) >= 1))) {
+                        (moving && offsets.some(p => p && Math.hypot(p.x - first.x, p.y - first.y) >= 1))) {
                         retry();
                         return;
                     }
@@ -165,14 +264,16 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
                 }
                 complete();
             };
-            if (action === 'move') element.addEventListener('mousedown', capture, true);
+            if (moving) element.addEventListener('mousedown', capture, true);
             if (action === 'jumpAcross') jumpPane = element;
-            const token = action.startsWith('copy') || deleting || action === 'cut' ? action + '-' + ++generation : action;
+            const source = mixed ? 'delete' : action;
+            const token = source.startsWith('copy') || deleting || mixed || source === 'cut' ?
+                source + '-' + ++generation : source;
             element.setAttribute('data-tw-layout-practice', token);
             element.addEventListener('tw-plus-layout-action', receive);
             return () => {
                 element.removeEventListener('tw-plus-layout-action', receive);
-                if (action === 'move') element.removeEventListener('mousedown', capture, true);
+                if (moving) element.removeEventListener('mousedown', capture, true);
                 jumpPane = undefined;
                 element.removeAttribute('data-tw-layout-practice');
             };

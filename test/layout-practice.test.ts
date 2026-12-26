@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test, {type TestContext} from 'node:test';
 import {JSDOM} from 'jsdom';
+import type {PointWorkspace} from '../src/point.ts';
 import {Guide} from '../src/core.ts';
 import {layoutRequest, layoutTarget} from '../src/layout-practice.ts';
 
@@ -12,18 +13,19 @@ function exercise(t: TestContext) {
     const guide = new Guide(window.document);
     t.after(() => {guide.dispose(); window.close();});
     const points = new Map([['key', {x: 10, y: 0}], ['cloned', {x: 10, y: 80}]]);
-    const workspace = {getInjectionDiv: () => pane, getBlockById: (id: string) =>
+    const workspace: PointWorkspace = {getInjectionDiv: () => pane, getBlockById: (id: string) =>
         points.has(id) ? {getRelativeToSurfaceXY: () => points.get(id)!} : null};
     let target = 'practice';
     guide.register(layoutTarget(() => workspace, () => target));
-    return {guide, pane, points, setTarget: (id: string) => {target = id;},
+    return {guide, pane, points, workspace, setTarget: (id: string) => {target = id;},
         wait: (event: string) => guide.showAndWait('code.layout', 'Exercise', {kind: 'event', event}),
         send: (action: string, ...ids: string[]) =>
             pane.dispatchEvent(new window.CustomEvent('tw-plus-layout-action', {detail: {action, ids}}))};
 }
 
 test('layout actions validate operands and distinguish gesture, endpoint order and exact selection', () => {
-    for (const event of ['click', 'toggle', 'toggle..key', 'clear.key', 'jump.def', 'pin.key.def', 'toggle.key.key']) {
+    for (const event of ['click', 'toggle', 'toggle..key', 'clear.key', 'jump.def', 'pin.key.def', 'toggle.key.key',
+        'detach.key.position.cloned', 'moveFrom.key.key.cloned', 'deleteUnlocked.key', 'restoreUnlocked.key.key']) {
         assert.equal(layoutRequest(event), undefined);
     }
     const match = (event: string, action: string, ...ids: string[]) => layoutRequest(event)!.matches({action, ids});
@@ -258,4 +260,116 @@ test('cut and undo verify both edges, the active sprite and the original block',
     sprite = 'practice';
     assert.equal((await undo).status, 'completed');
     assert.equal((await wait('restoreCut.mid')).status, 'unavailable');
+});
+
+function linkedScripts(t: TestContext) {
+    const lesson = exercise(t);
+    const {pane, points, workspace} = lesson;
+    const view = pane.ownerDocument.defaultView!;
+    const state = {split: false, broken: false, locked: false};
+    const stack = ['key', 'position', 'call', 'send'];
+    const blocks = new Map<string, Block>();
+    class Block {
+        readonly id: string;
+        readonly root = pane.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'g');
+        constructor(id: string) {
+            this.id = id;
+            this.root.dataset.id = id;
+            pane.append(this.root);
+        }
+        getParent(): Block | null {
+            if (state.split && this.id === 'position' || state.broken && this.id === 'send') return null;
+            return blocks.get(stack[stack.indexOf(this.id) - 1]) ?? null;
+        }
+        getNextBlock(): Block | null {
+            if (this.id === 'cloned' || state.split && this.id === 'key') return null;
+            return blocks.get(stack[stack.indexOf(this.id) + 1]) ?? null;
+        }
+        getSvgRoot() {return this.root;}
+        isDeletable() {return this.id !== 'key' || !state.locked;}
+        getRelativeToSurfaceXY() {return points.get(this.id)!;}
+    }
+    for (const id of [...stack, 'cloned']) blocks.set(id, new Block(id));
+    workspace.getBlockById = id => id === 'cloned' && !points.has(id) ? null : blocks.get(id) ?? null;
+    const down = (id: string, shiftKey = false) => blocks.get(id)!.root.dispatchEvent(
+        new view.MouseEvent('mousedown', {bubbles: true, shiftKey}));
+    const drop = () => view.dispatchEvent(new view.MouseEvent('mouseup', {clientX: 45}));
+    return {...lesson, down, drop, state, blocks};
+}
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 160));
+
+test('detachment needs a plain drag of the specified block and undo must restore the entire chain', async t => {
+    const {wait, guide, down, drop, state, points} = linkedScripts(t);
+    const ids = '.key.position.call.send.cloned';
+    assert.equal((await wait('rejoin' + ids)).status, 'unavailable');
+    const pending = wait('detach' + ids);
+    for (const [id, shift, broken] of [['key', false, false], ['position', true, false], ['position', false, true]] as const) {
+        down(id, shift);
+        state.split = true;
+        state.broken = broken;
+        drop();
+        await tick();
+        assert.equal(guide.snapshot()?.retry, true);
+        state.split = state.broken = false;
+    }
+    down('position');
+    state.split = true;
+    drop();
+    assert.equal((await pending).status, 'completed');
+    const undo = wait('rejoin' + ids);
+    state.split = false;
+    points.get('cloned')!.x++;
+    await tick();
+    assert.ok(guide.snapshot());
+    points.get('cloned')!.x--;
+    assert.equal((await undo).status, 'completed');
+    assert.equal((await wait('rejoin' + ids)).status, 'unavailable');
+});
+
+test('moving from the middle requires Shift and equal movement of both scripts', async t => {
+    const {wait, guide, down, send, points} = linkedScripts(t);
+    const pending = wait('moveFrom.position.key.cloned');
+    const move = (id: string, shift: boolean, dx: number) => {
+        down(id, shift);
+        points.get('key')!.x += 10;
+        points.get('cloned')!.x += dx;
+        send('move', 'key', 'cloned');
+    };
+    move('key', true, 10);
+    assert.equal(guide.snapshot()?.retry, true);
+    move('position', false, 10);
+    assert.ok(guide.snapshot());
+    move('position', true, 0);
+    assert.ok(guide.snapshot());
+    move('position', true, 10);
+    assert.equal((await pending).status, 'completed');
+});
+
+test('mixed deletion needs both selected, only the unlocked script removed, and the original lock on undo', async t => {
+    const {wait, guide, state, send, points, blocks, pane} = linkedScripts(t);
+    state.locked = true;
+    const pending = wait('deleteUnlocked.key.cloned');
+    assert.match(pane.getAttribute('data-tw-layout-practice')!, /^delete-/);
+    points.delete('cloned');
+    send('delete', 'cloned');
+    assert.equal(guide.snapshot()?.retry, true);
+    points.set('cloned', {x: 10, y: 80});
+    for (const id of ['key', 'cloned']) blocks.get(id)!.root.classList.add('tw-plus-script-selected');
+    send('toggle', 'key', 'cloned');
+    send('delete', 'cloned');
+    assert.ok(guide.snapshot());
+    points.delete('cloned');
+    send('delete', 'key');
+    assert.ok(guide.snapshot());
+    send('delete', 'cloned');
+    assert.equal((await pending).status, 'completed');
+    assert.equal((await wait('restore.key.cloned')).status, 'unavailable');
+    const undo = wait('restoreUnlocked.key.cloned');
+    points.set('cloned', {x: 10, y: 80});
+    state.locked = false;
+    await tick();
+    assert.ok(guide.snapshot());
+    state.locked = true;
+    assert.equal((await undo).status, 'completed');
 });
