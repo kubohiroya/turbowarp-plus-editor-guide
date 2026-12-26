@@ -198,3 +198,64 @@ test('a dismissed deletion warning requires the exact restored stacks and their 
     assert.equal((await pending).status, 'completed');
     assert.ok(!pane.hasAttribute('data-tw-layout-practice'));
 });
+
+test('cut and undo verify both edges, the active sprite and the original block', {timeout: 3000}, async t => {
+    const {window} = new JSDOM('<div></div>', {pretendToBeVisual: true});
+    const pane = window.document.querySelector('div')!;
+    pane.getClientRects = () => [{width: 400, height: 400}] as unknown as DOMRectList;
+    const guide = new Guide(window.document);
+    t.after(() => {guide.dispose(); window.close();});
+    let locked = false;
+    let sprite = 'practice';
+    let list = ['hat', 'mid', 'below'];
+    let wrongParent = false;
+    const blocks = new Map<string, Block>();
+    class Block {
+        readonly id: string;
+        constructor(id: string) {this.id = id;}
+        getParent(): Block | null {
+            if (wrongParent && this.id === 'below') return null;
+            return blocks.get(list[list.indexOf(this.id) - 1]) ?? null;
+        }
+        getNextBlock(): Block | null {return blocks.get(list[list.indexOf(this.id) + 1]) ?? null;}
+        isDeletable() {return !locked;}
+    }
+    list.forEach(id => blocks.set(id, new Block(id)));
+    const workspace = {getInjectionDiv: () => pane, getBlockById: (id: string) =>
+        list.includes(id) ? blocks.get(id)! : null};
+    guide.register(layoutTarget(() => workspace, () => sprite));
+    const wait = (event: string) => guide.showAndWait('code.layout', 'Exercise', {kind: 'event', event});
+    const send = (action: string) =>
+        pane.dispatchEvent(new window.CustomEvent('tw-plus-layout-action', {detail: {action, ids: ['mid']}}));
+    assert.equal((await wait('restoreCut.mid')).status, 'unavailable');
+    const copy = wait('copyLocked.mid');
+    send('copyLocked');
+    assert.equal(guide.snapshot()?.retry, true);
+    locked = true;
+    send('copyLocked');
+    assert.equal((await copy).status, 'completed');
+    locked = false;
+    const cut = wait('cut.mid');
+    send('cut');
+    assert.equal(guide.snapshot()?.retry, true);
+    list = ['hat', 'below'];
+    wrongParent = true;
+    send('cut');
+    assert.ok(guide.snapshot());
+    wrongParent = false;
+    send('cut');
+    assert.equal((await cut).status, 'completed');
+    const undo = wait('restoreCut.mid');
+    blocks.set('mid', new Block('mid'));
+    list = ['hat', 'mid', 'below'];
+    wrongParent = true;
+    await new Promise(resolve => setTimeout(resolve, 170));
+    assert.ok(guide.snapshot());
+    sprite = 'other';
+    wrongParent = false;
+    await new Promise(resolve => setTimeout(resolve, 170));
+    assert.ok(guide.snapshot());
+    sprite = 'practice';
+    assert.equal((await undo).status, 'completed');
+    assert.equal((await wait('restoreCut.mid')).status, 'unavailable');
+});

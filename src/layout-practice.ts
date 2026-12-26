@@ -6,6 +6,7 @@ type Point = {x: number; y: number};
 // The lesson supplies block IDs, never selectors, code or arbitrary DOM event names.
 const arities = new Map<string, number>([
     ['escape', -1], ['copy', -3], ['jumpAcross', 2], ['unpinAll', -2],
+    ['cut', 1], ['restoreCut', 1], ['copyLocked', 1],
     ['lock', 1], ['unlock', 1], ['deleteBlocked', -2],
     ['arrowsOn', 1], ['arrowsOff', 1], ['copyBelow', -2], ['copyWhole', -3], ['delete', -2],
     ['clear', 0], ['cancel', 0], ['hover', 1], ['pin', 1], ['unpin', 1],
@@ -54,10 +55,35 @@ function restored(workspace: PointWorkspace, ids: string[], before: (Point | nul
     return before.every((p, i) => p && now[i] && Math.hypot(p.x - now[i].x, p.y - now[i].y) < 1);
 }
 
+// Keep IDs because undo creates new block objects. Check both sides of each connection.
+type Chain = {id: string; above?: string; below: string};
+function chain(workspace: PointWorkspace, id: string): Chain | undefined {
+    const block = workspace.getBlockById?.(id);
+    const above = block?.getParent?.();
+    const below = block?.getNextBlock?.();
+    if (!block || !below?.id || below.getParent?.() !== block ||
+        (above && (!above.id || above.getNextBlock?.() !== block))) return;
+    return {id, above: above?.id, below: below.id};
+}
+
+function connected(workspace: PointWorkspace, saved: Chain, cut: boolean) {
+    if (!cut) {
+        const now = chain(workspace, saved.id);
+        return now?.below === saved.below && now.above === saved.above;
+    }
+    if (workspace.getBlockById?.(saved.id)) return false;
+    const below = workspace.getBlockById?.(saved.below);
+    if (!below) return false;
+    if (!saved.above) return below.getParent?.() === null;
+    const above = workspace.getBlockById?.(saved.above);
+    return above?.getNextBlock?.() === below && below.getParent?.() === above;
+}
+
 /** Bind the wait to its original pane, including when a jump switches active tabs. */
 export function layoutTarget(current: () => PointWorkspace | undefined, editing: () => string | undefined): GuideTarget {
     let jumpPane: HTMLElement | undefined;
     let generation = 0;
+    let lastCut: {workspace: PointWorkspace; target?: string; chain: Chain} | undefined;
     let last: {workspace: PointWorkspace; target?: string; ids: string[]; before: (Point | null)[]} | undefined;
     return {
         id: 'code.layout', label: '自由配置 / Free layout',
@@ -70,6 +96,17 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
             const target = editing();
             const active = () => current() === workspace && editing() === target;
             const view = element.ownerDocument.defaultView!;
+            if (action === 'restoreCut') {
+                const saved = lastCut;
+                if (!saved || saved.workspace !== workspace || saved.target !== target || saved.chain.id !== ids[0]) return;
+                const timer = view.setInterval(() => {
+                    if (active() && connected(workspace, saved.chain, false)) {
+                        lastCut = undefined;
+                        complete();
+                    }
+                }, 120);
+                return () => view.clearInterval(timer);
+            }
             if (action === 'restore') {
                 const saved = last;
                 if (!saved || saved.workspace !== workspace || saved.target !== target ||
@@ -82,6 +119,8 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
                 const timer = view.setInterval(check, 120);
                 return () => view.clearInterval(timer);
             }
+            const original = action === 'cut' || action === 'copyLocked' ? chain(workspace, ids[0]) : undefined;
+            if (action === 'cut') lastCut = undefined;
             const measure = action === 'move' || action === 'apply';
             const deleting = action === 'delete' || action === 'deleteBlocked';
             let before = measure || deleting ? positions(workspace, ids) : [];
@@ -102,6 +141,12 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
                     if (action === 'hover' || detail?.action !== 'hover') retry();
                     return;
                 }
+                if (action === 'cut') {
+                    if (!original || !connected(workspace, original, true)) return retry();
+                    lastCut = {workspace, target, chain: original};
+                }
+                if (action === 'copyLocked' && (!original || !connected(workspace, original, false) ||
+                    workspace.getBlockById?.(ids[0])?.isDeletable?.() !== false)) return retry();
                 if (action === 'deleteBlocked' && !restored(workspace, ids, before)) return retry();
                 if (action === 'delete') {
                     if (before.some(p => !p) || ids.some(id => workspace.getBlockById?.(id))) return retry();
@@ -122,7 +167,7 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
             };
             if (action === 'move') element.addEventListener('mousedown', capture, true);
             if (action === 'jumpAcross') jumpPane = element;
-            const token = action.startsWith('copy') || deleting ? action + '-' + ++generation : action;
+            const token = action.startsWith('copy') || deleting || action === 'cut' ? action + '-' + ++generation : action;
             element.setAttribute('data-tw-layout-practice', token);
             element.addEventListener('tw-plus-layout-action', receive);
             return () => {
