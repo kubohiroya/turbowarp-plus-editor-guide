@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 import type {GuideTarget} from './core.js';
 
+/** What holds a comparison: the dialog of a link, or the Git panel. */
+export const comparison = ':is(dialog.twgit-comparison[open], .twgit-element-view)';
+
 interface WorkspaceDiv {getInjectionDiv?(): HTMLElement}
 
 /**
@@ -56,6 +59,8 @@ export function editorTargets(document: Document, getWorkspace: () => WorkspaceD
             resolve: () => all(labelled('スプライト一覧を固定表示', 'Pin sprite list'))},
         {id: 'document.text', label: '開いた文書のテキスト / Text of the open document',
             resolve: () => all('[data-twpe-document-pane] .twpe-yaml-source-preview textarea')},
+        {id: 'drawer.sprites', label: 'スプライト一覧の引き出し / Sprite drawer',
+            resolve: () => all('button[data-drawer-view="sprites"]')},
         {id: 'drawer.projectFolder', label: 'プロジェクトフォルダ / Project folder',
             resolve: () => all('button[data-drawer-view="project"]')},
         {id: 'drawer.gitHistory', label: 'Git 履歴 / Git history',
@@ -67,9 +72,11 @@ export function editorTargets(document: Document, getWorkspace: () => WorkspaceD
         // Results are numbered because a guide target must be exactly one element.
         ...Array.from({length: 9}, (_, index) => ({id: 'project.searchResult.' + (index + 1),
             label: `検索結果 ${index + 1} / Search result ${index + 1}`, resolve: () => all('.tw-project-search__option').slice(index, index + 1)})),
-        // The comparison a link opens with `compare_url`. point.ts finds the changed blocks in it, which are SVG.
+        {id: 'git.history', label: '作品の履歴 / Project history', resolve: () => all('.twgit-history-view .twgit-graph')},
+        // The comparison a link opens with `compare_url`, or the Git panel shows for a version.
+        // point.ts finds the changed blocks in it, which are SVG.
         ...([['before', '変更前のブロック / Blocks before', 0], ['after', '変更後のブロック / Blocks after', 1]] as const).map(([side, label, index]) =>
-            ({id: 'diff.' + side, label, resolve: () => all('dialog.twgit-comparison[open] .twgit-block-diff-side').slice(index, index + 1)})),
+            ({id: 'diff.' + side, label, resolve: () => all(`${comparison} .twgit-block-diff-side`).slice(index, index + 1)})),
         {id: 'diff.close', label: '作品を見る / View project',
             resolve: () => all('dialog.twgit-comparison[open] button[data-twgit-action="open"]')},
         {id: 'panel.layout', label: '編集パネルのレイアウト / Editor panel layout',

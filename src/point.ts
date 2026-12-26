@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import type {Guide} from './core.js';
+import {comparison} from './targets.ts';
 
 /** Control names go through Guide. Block IDs belong only to the lesson's practice sprite. */
 export type GuidePoint = string | {block: string; input?: string};
@@ -31,7 +32,7 @@ export function isGuidePoint(point: unknown): point is GuidePoint {
 /** The first block a comparison marks with this kind of change. */
 export const changedBlock = (document: Document, point: string) => {
     const [, kind] = /^diff\.(added|removed|updated)$/.exec(point) || [];
-    return kind && document.querySelector(`dialog.twgit-comparison[open] .twgit-block-diff-${kind} > path.blocklyPath`) || undefined;
+    return kind && document.querySelector(`${comparison} .twgit-block-diff-${kind} > path.blocklyPath`) || undefined;
 };
 
 export function pointBounds(guide: Guide, binding: PointBinding, workspace?: PointWorkspace, editing?: string) {

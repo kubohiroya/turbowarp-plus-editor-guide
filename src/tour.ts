@@ -110,6 +110,16 @@ function textRect(area: HTMLTextAreaElement, from: number, to: number) {
     return {top, rect: new DOMRect(box.left + area.clientLeft + at.left, box.top + area.clientTop + top - area.scrollTop, at.width, at.height)};
 }
 
+/** Bring an element into view inside its own list. A layout that does not scroll would stay shifted, so put it back. */
+function reveal(element: Element, block: ScrollLogicalPosition) {
+    const view = element.ownerDocument.defaultView!, fixed: [Element, number, number][] = [];
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+        const {overflowY} = view.getComputedStyle(parent);
+        if (overflowY === 'hidden' || overflowY === 'clip') fixed.push([parent, parent.scrollTop, parent.scrollLeft]);
+    }
+    element.scrollIntoView?.({block, inline: 'nearest'});
+    for (const [parent, top, left] of fixed) {parent.scrollTop = top; parent.scrollLeft = left;}
+}
 const shown = (element?: Element | null) => element?.getClientRects().length ? element as HTMLElement : undefined;
 /** The last visible match. An open menu follows the one that opened it. */
 const named = (document: Document, selector: string, ...names: string[]) => shown([...document.querySelectorAll(selector)]
@@ -169,6 +179,9 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
             node(target.id, point.block)?.getBoundingClientRect());
     };
     const stage = () => rect('editor.stage');
+    /** In the Git panel the pair has room beside the version it is talking about. */
+    const versions = (point: string) => (changedBlock(document, point) || control(point))
+        ?.closest('.twgit-element-view .twgit-block-diff-side')?.getBoundingClientRect();
     /** The same script or function in the graph of calls, which hides the code. */
     const node = (target: string, block: string) => {
         const keys = [block, `script:${JSON.stringify([target, block])}`];
@@ -188,7 +201,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
             // Bring its side to the top, clear of the pair. Blockly pans the blocks in it by itself.
             if (typeof point === 'string' && point.startsWith('diff.')) {
                 const side = (changedBlock(document, point) || control(point))?.closest('.twgit-block-diff-side');
-                side?.scrollIntoView?.({block: 'start', inline: 'nearest'});
+                if (side) reveal(side, 'start');
             }
             const found = rect(point);
             if (found) {
@@ -214,7 +227,8 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
     const say = async (step: Extract<TourStep, {op: 'say'}>, next?: TourStep) => {
         if (step.point) await find(step.point);
         const {point} = step;
-        ui.point(point ? () => rect(point) : undefined, point === 'editor.greenFlag' ? stage : undefined);
+        ui.point(point ? () => rect(point) : undefined, point === 'editor.greenFlag' ? stage :
+            typeof point === 'string' && point.startsWith('diff.') ? () => versions(point) : undefined);
         ui.speaker(step.actor, step.text);
         const characters = Array.from(step.text);
         for (let count = ui.still() ? characters.length : 1; count <= characters.length; count++) {
@@ -223,7 +237,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
         }
         // An operation keeps the last line on screen, so there is nothing to confirm before it.
         if (mode === 'movie') await sleep(900 + characters.length * 35);
-        else if (next && !['click', 'type', 'jump', 'node', 'map', 'show', 'split', 'copy', 'check', 'document', 'edit'].includes(next.op)) await click(ja ? '次へ' : 'Next');
+        else if (next && !['click', 'type', 'jump', 'node', 'map', 'show', 'split', 'copy', 'check', 'document', 'edit', 'history', 'changes'].includes(next.op)) await click(ja ? '次へ' : 'Next');
     };
     const operate = async (step: Extract<TourStep, {op: 'type' | 'click'}>) => {
         let place = await find(step.target);
@@ -300,7 +314,7 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
     /** Press each in turn, such as a menu and its item. */
     const presses = async (stages: readonly (() => HTMLElement | undefined)[], opened?: () => unknown) => {
         const see = (element: HTMLElement) => {
-            element.scrollIntoView?.({block: 'nearest', inline: 'nearest'});
+            reveal(element, 'nearest');
             ui.look(element.getBoundingClientRect());
         };
         see(await wait(stages[0]!));
@@ -459,6 +473,18 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
     };
     /** The icon at the head of a block that holds a document. */
     const icon = (block: string) => shown(ports.workspace()?.getBlockById?.(block)?.getSvgRoot?.()?.querySelector('[data-twpe-yaml-hat-icon]'));
+    /** A version in the history. Its subject follows a mark and the names of its branches. */
+    const version = (subject: string) => {
+        const found = [...document.querySelectorAll<HTMLElement>('.twgit-history-view .twgit-graph-commit')]
+            .filter(row => row.querySelector('.twgit-graph-subject')?.lastChild?.textContent?.trim() === subject);
+        return found.length === 1 ? shown(found[0]) : undefined;
+    };
+    /** The changed code of a sprite, in the changes of the chosen version. */
+    const changes = (name: string) => shown([...document.querySelectorAll('.twgit-element-list section')]
+        .find(section => {
+            const owner = section.querySelector('.twgit-element-target > span:last-of-type')?.textContent;
+            return owner === name || ['ステージ', 'Stage'].includes(name) && ['ステージ', 'Stage'].includes(owner || '');
+        })?.querySelector('button[data-git-element="code"]:enabled'));
     /** Replace a text in the open document and save it. Saving checks the document, then closes its tab. */
     const edit = async (step: Extract<TourStep, {op: 'edit'}>) => {
         const area = () => control('document.text') as HTMLTextAreaElement | undefined;
@@ -630,6 +656,15 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
                         () => named(document, '.tw-project-file-menu__submenu-items:not([hidden]) [role=menuitemradio]', ...tourLabels.places[step.place])],
                     step.op === 'document' ? () => control('document.text') : undefined);
                 // A panel opens, or a pane divides, a moment later.
+                await sleep(skipping ? 300 : 1000);
+            } else if (step.op === 'history') {
+                const {version: subject} = step;
+                const stages = [...(shown(control('git.history')) ? [] : [() => control('drawer.gitHistory')]), ...(subject ? [() => version(subject)] : [])];
+                if (stages.length) await presses(stages);
+                if (!subject) await find('git.history');
+                await sleep(skipping ? 300 : 1000);
+            } else if (step.op === 'changes') {
+                await presses([() => changes(step.sprite)]);
                 await sleep(skipping ? 300 : 1000);
             } else if (step.op === 'edit') {
                 await edit(step);

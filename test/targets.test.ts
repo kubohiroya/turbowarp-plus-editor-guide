@@ -33,6 +33,7 @@ const editor = (l: Record<string, string>, split = false) => `
     <div class="editor_target-list-tools_x"><button aria-label="${l.sprites}"></button></div>
     <div class="sprite-selector_items-wrapper_x"></div><button aria-label="${l.pin}"></button>
     <img class="green-flag_green-flag_x"><input class="sa-find-input"><div id="workspace"></div><div class="tw-variable-panel"></div>
+    <div class="twgit-history-view"><div class="twgit-graph"></div></div>
     <dialog open data-twpe-document-pane><div class="twpe-yaml-source-preview"><textarea></textarea></div></dialog>
     <dialog open class="tw-plus-dialog twgit-comparison"><div class="twgit-block-diff-side"></div><div class="twgit-block-diff-side"></div>
         <button data-twgit-action="open"></button></dialog>`;
@@ -59,7 +60,7 @@ function resolveAll(t: TestContext, html: string) {
 for (const [locale, labels] of [['ja', ja], ['en', en]] as const) {
     test(`every editor target resolves to exactly one element (${locale})`, t => {
         const {resolved} = resolveAll(t, editor(labels));
-        assert.equal(Object.keys(resolved).length, 53);
+        assert.equal(Object.keys(resolved).length, 55);
         for (const [id, found] of Object.entries(resolved)) assert.equal(found.length, 1, id);
         assert.equal(resolved['editor.editMenu']![0]!.textContent, labels.edit);
         assert.equal(resolved['editor.codeMenu']![0]!.textContent, labels.code);

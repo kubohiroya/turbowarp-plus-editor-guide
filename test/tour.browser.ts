@@ -475,3 +475,65 @@ test('the reader opens the document, writes any line and saves it', async t => {
     await page.waitForFunction(() => (window as any).events.includes('end'));
     assert.equal(await value(page, 'source'), lines.replace('Good evening', 'My own line'));
 });
+
+/** The history and the Git panel, in a layout that must not shift: its page does not scroll. */
+const withHistory = (page: Awaited<ReturnType<typeof editor>>) => page.evaluate(() => {
+    (window as any).pressed = [];
+    document.body.insertAdjacentHTML('beforeend', `<div id="layout" style="position:absolute;inset:0;height:600px;overflow:hidden;background:white">
+        <button data-drawer-view="git-history">History</button>
+        <div class="twgit-history-view" hidden><div class="twgit-graph">${['Make it faster', 'Add to the score', 'Keep score'].map((subject, index) =>
+            `<button class="twgit-graph-commit"><span class="twgit-graph-subject"><span>▸</span>${index ? '' : '<span>main</span>'}${subject}</span><span>Author</span></button>`).join('')}</div></div>
+        <div id="panel" style="height:300px;overflow:auto" hidden></div><div style="height:900px"></div></div>`);
+    const panel = document.getElementById('panel')!;
+    const section = (name: string) => `<section><h4 class="twgit-element-target"><span class="twgit-element-thumbnail"></span><span>${name}</span></h4>
+        <button data-git-element="data">Data</button><button data-git-element="code">Code</button></section>`;
+    document.addEventListener('click', event => {
+        const button = (event.target as Element).closest('#layout button');
+        if (!button) return;
+        (window as any).pressed.push(button.textContent!.replace(/^▸(main)?|Author$/g, ''));
+        if (button.matches('[data-drawer-view]')) document.querySelector<HTMLElement>('.twgit-history-view')!.hidden = false;
+        else if (button.matches('.twgit-graph-commit')) {
+            panel.hidden = false;
+            panel.innerHTML = `<div class="twgit-element-list">${section('Star')}${section('Stage')}</div>`;
+        } else if (button.matches('[data-git-element="code"]')) panel.insertAdjacentHTML('beforeend', '<div class="twgit-element-view"><div style="height:500px"></div>' +
+            ['removed', 'added'].map(kind => '<div class="twgit-block-diff-side"><svg width="200" height="80"><g class="twgit-block-diff-' + kind +
+                '"><path class="blocklyPath" d="M20 20h90v30h-90Z"/></g></svg></div>').join('') + '</div>');
+    });
+});
+
+test('a movie goes back through the history to the changes of a version', async t => {
+    const page = await editor(t);
+    await withHistory(page);
+    await play(page, 'history\nhistory Add to the score\nchanges ステージ\nmoko @added A block that was added');
+    await page.waitForFunction(() => {
+        const added = document.querySelector('.twgit-block-diff-added path')?.getBoundingClientRect();
+        const mark = document.querySelector('[data-tw-guide-tour]')?.shadowRoot?.querySelector('[data-tw-guide-point]')?.getBoundingClientRect();
+        return added && mark && Math.abs(mark.left + 5 - added.left) < 2 && Math.abs(mark.top + 5 - added.top) < 2;
+    });
+    assert.deepEqual(await value(page, 'pressed'), ['History', 'Add to the score', 'Code']);
+    // Only the list scrolls to the block. The layout stays where it was.
+    assert.equal(await page.evaluate(() => document.getElementById('layout')!.scrollTop), 0);
+    await page.waitForFunction(() => (window as any).events.includes('end'));
+});
+
+test('the reader chooses the version', async t => {
+    const page = await editor(t);
+    await withHistory(page);
+    await play(page, 'history Add to the score\nchanges Star', {mode: 'together'});
+    await page.getByText('Click here').waitFor();
+    await page.locator('[data-drawer-view]').click();
+    const hint = page.getByText('Click here');
+    await page.getByRole('button', {name: 'Add to the score'}).click();
+    await hint.waitFor({state: 'hidden'});
+    await hint.waitFor();
+    await page.locator('[data-git-element="code"]').first().click();
+    await page.waitForFunction(() => (window as any).events.includes('end'));
+});
+
+test('a version that is not there ends the tour', async t => {
+    const page = await editor(t);
+    await withHistory(page);
+    await play(page, 'history Add');
+    await page.waitForFunction(() => (window as any).events.includes('error'), undefined, {timeout: 20000});
+    assert.deepEqual(await value(page, 'pressed'), ['History']);
+});
