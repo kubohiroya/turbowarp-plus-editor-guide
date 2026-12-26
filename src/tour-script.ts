@@ -25,6 +25,10 @@ export type TourStep =
     | {op: 'document'; sprite: string; block: string}
     /** Replace a text that occurs once in the open document, and save it. */
     | {op: 'edit'; before: string; after: string}
+    /** Show the Git history, and choose the version with this subject. */
+    | {op: 'history'; version?: string}
+    /** Show the changed code of a sprite in the chosen version. */
+    | {op: 'changes'; sprite: string}
     | {op: 'open'; sprite: string}
     | {op: 'wait'; seconds: number}
     | {op: 'mark'; name: string};
@@ -39,10 +43,11 @@ export class TourScriptError extends Error {
 }
 export const TOUR_MAX_LENGTH = 8192;
 const maxSteps = 100;
-const commands: Record<string, 'pura' | 'moko' | 'type' | 'click' | 'jump' | 'map' | 'show' | 'split' | 'copy' | 'check' | 'document' | 'edit' | 'open' | 'wait' | 'mark'> = {
+const commands: Record<string, 'pura' | 'moko' | 'type' | 'click' | 'jump' | 'map' | 'show' | 'split' | 'copy' | 'check' | 'document' | 'edit' | 'history' | 'changes' | 'open' | 'wait' | 'mark'> = {
     プラ: 'pura', pura: 'pura', モコ: 'moko', moko: 'moko', 入力: 'type', type: 'type', クリック: 'click', click: 'click',
     ジャンプ: 'jump', jump: 'jump', 地図: 'map', map: 'map', 表示: 'show', show: 'show', 分割: 'split', split: 'split',
     写す: 'copy', copy: 'copy', チェック: 'check', check: 'check', 文書: 'document', document: 'document', 書き換える: 'edit', edit: 'edit',
+    履歴: 'history', history: 'history', 差分: 'changes', changes: 'changes',
     開く: 'open', open: 'open', 待つ: 'wait', wait: 'wait', 印: 'mark', mark: 'mark'
 };
 const views = {ステージ: 'stage', stage: 'stage', 変数: 'variables', variables: 'variables'} as const;
@@ -60,13 +65,13 @@ const aliases: Record<string, string> = {
     実行画面: 'editor.runView', run: 'editor.runView', 開き方: 'editor.runMenu', places: 'editor.runMenu',
     ミニマップ: 'code.minimap', minimap: 'code.minimap', 関係図: 'panel.calls', calls: 'panel.calls', 変数一覧: 'panel.variables', variables: 'panel.variables',
     写した: 'tour.copied', copied: 'tour.copied', 変数パネル: 'variables.panel', watch: 'variables.panel', 旗: 'editor.greenFlag', flag: 'editor.greenFlag',
-    ステージ: 'editor.stage', stage: 'editor.stage', スプライト: 'sprite.list', sprites: 'sprite.list', ピン: 'sprite.pin', pin: 'sprite.pin', 台本: 'document.text', text: 'document.text', コード: 'code.workspace', code: 'code.workspace',
+    ステージ: 'editor.stage', stage: 'editor.stage', スプライト: 'sprite.list', sprites: 'sprite.list', ピン: 'sprite.pin', pin: 'sprite.pin', 引出し: 'drawer.sprites', drawer: 'drawer.sprites', 履歴: 'git.history', history: 'git.history', 台本: 'document.text', text: 'document.text', コード: 'code.workspace', code: 'code.workspace',
     変更前: 'diff.before', before: 'diff.before', 変更後: 'diff.after', after: 'diff.after', 追加: 'diff.added', added: 'diff.added',
     削除: 'diff.removed', removed: 'diff.removed', 変更: 'diff.updated', updated: 'diff.updated', 作品を見る: 'diff.close', project: 'diff.close'
 };
 const typable = new Set(['project.search', 'code.find']);
 const clickable = (id: string) => /^project\.searchResult\.\d+$/.test(id) || /^panel\.(code|functions|calls|costumes|sounds|variables|messages)$/.test(id) ||
-    ['editor.runView', 'editor.greenFlag', 'project.search', 'code.find', 'diff.close', 'sprite.pin'].includes(id);
+    ['editor.runView', 'editor.greenFlag', 'project.search', 'code.find', 'diff.close', 'sprite.pin', 'drawer.sprites'].includes(id);
 
 /** `結果:2` is the second search result. Without a number it is the first. */
 function controlId(name: string): string | undefined {
@@ -130,9 +135,11 @@ export function parseTour(source: string): TourStep[] {
             const [, before = '', after = ''] = /^(.+?)\s+(?:→|=>)\s+(.+)$/.exec(body) || [];
             if (!before || before === after) fail('text');
             steps.push({op: 'edit', before, after});
-        } else if (command === 'open') {
+        } else if (command === 'history') {
+            steps.push({op: 'history', ...(body && {version: body})});
+        } else if (command === 'open' || command === 'changes') {
             if (!body) fail('text');
-            steps.push({op: 'open', sprite: body});
+            steps.push({op: command, sprite: body});
         } else if (command === 'wait') {
             const seconds = /^\d+(\.\d+)?$/.test(body) ? Number(body) : 0;
             if (!(seconds > 0 && seconds <= 60)) fail('seconds');

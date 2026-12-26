@@ -143,3 +143,19 @@ test('a script opens a document and replaces one text in it', () => {
     // A document cannot be typed into or clicked as a plain place.
     for (const line of ['type text a', 'click text']) assert.throws(() => parseTour(line), {problem: 'operation'}, line);
 });
+
+test('a script shows a version of the history and its changes, which reads only', () => {
+    const steps = parseTour('履歴\n履歴 合図を受けて、スコアを足す\n差分 ステージ\nhistory Keep score\nchanges Stage\nmoko @履歴 a\nclick drawer');
+    assert.deepEqual(steps, [
+        {op: 'history'},
+        {op: 'history', version: '合図を受けて、スコアを足す'},
+        {op: 'changes', sprite: 'ステージ'},
+        {op: 'history', version: 'Keep score'},
+        {op: 'changes', sprite: 'Stage'},
+        {op: 'say', actor: 'moko', text: 'a', point: 'git.history'},
+        {op: 'click', target: 'drawer.sprites'}
+    ]);
+    assert.equal(editsProject(steps), false);
+    assert.throws(() => parseTour('changes'), {problem: 'text'});
+    for (const line of ['click history', 'click drawer.gitHistory']) assert.throws(() => parseTour(line), {problem: 'operation'}, line);
+});
