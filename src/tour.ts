@@ -210,9 +210,14 @@ export function playTour(script: string | readonly TourStep[], ports: TourPorts,
             }
             if (Date.now() >= end) throw new Missing();
             // Blockly pans its own surface; scrolling the page to a block would shift it.
-            if (typeof point === 'object' && !centred && sprite(point.sprite)?.id === ports.editing() && ports.workspace()?.getBlockById?.(point.block)) {
+            const block = typeof point === 'object' && sprite(point.sprite)?.id === ports.editing() && ports.workspace()?.getBlockById?.(point.block);
+            if (block && !centred) {
                 centred = true;
                 ports.workspace()?.centerOnBlock?.(point.block);
+            } else if (block) {
+                // The editor is wider than a narrow window, so the middle of its code can be beyond the edge of the page.
+                const svg = block.getSvgRoot?.();
+                if (svg) ui.look((svg.querySelector(':scope > path.blocklyPath') || svg).getBoundingClientRect());
             } else if (typeof point === 'string' && point !== 'code.workspace') control(point)?.scrollIntoView?.({block: 'nearest', inline: 'nearest'});
             await sleep(60);
         }

@@ -194,6 +194,15 @@ test('a phone moves to a place beyond the edge of its screen', async t => {
     }), true);
 });
 
+test('a narrow window scrolls to a block beyond its edge', async t => {
+    const page = await editor(t, {viewport: {width: 500, height: 600}});
+    await page.locator('main').evaluate(pane => {pane.style.left = '600px'; document.body.style.minWidth = '1024px';});
+    await play(page, 'open Star\npura @Star/star-score Over here');
+    await page.getByRole('button', {name: 'Try it yourself'}).waitFor();
+    const block = await page.locator('.blocklyPath').boundingBox();
+    assert.ok(block && block.x >= 0 && block.x + block.width <= 500);
+});
+
 test('the pair stays inside a narrow screen and off the place it points at', async t => {
     const page = await editor(t, {viewport: {width: 390, height: 600}, hasTouch: true, isMobile: true});
     await play(page, 'open Star\npura @Star/star-score Here is the block');
