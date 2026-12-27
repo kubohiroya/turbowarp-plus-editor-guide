@@ -44,7 +44,10 @@ test('stage help can retry without completing a live guide action and is removed
     t.after(() => browser.close());
     const page = await browser.newPage({reducedMotion: 'reduce'});
     page.setDefaultTimeout(6000);
-    await page.setContent(html + '<div id="help" style="position:fixed;top:20px;right:20px"></div>');
+    const origin = 'https://kubohiroya.github.io';
+    await page.context().route(origin + '/**', route => route.fulfill({contentType: 'text/html',
+        body: html + '<div id="help" style="position:fixed;top:20px;right:20px"></div>'}));
+    await page.goto(origin + '/turbowarp-plus-editor/editor.html');
     await page.addScriptTag({content: bundle.outputFiles[0]!.text});
     let requests = 0;
     await page.route('**/assets/git-record.gif', route => route.fulfill({contentType: 'image/gif',
@@ -54,6 +57,7 @@ test('stage help can retry without completing a live guide action and is removed
         if (++requests === 1) return route.fulfill({status: 503, headers});
         const actor = {name: 'Actor', icon: 'a.png', sprite: 'a.sprite3'};
         return route.fulfill({headers, json: {version: 1, id: 'git-snapshot', title: 'Git', summary: '保存とコミット',
+            simulator: '../star-lab.html#save',
             sprite: 'lesson.sprite3', actors: {pura: actor, moko: actor},
             diagrams: [{category: 'Gitの機能', title: '履歴に残す', description: '変更の理由も記録します。',
                 src: 'assets/git-record.gif', captions: ['版A', '編集', '版B']}],
@@ -87,6 +91,27 @@ test('stage help can retry without completing a live guide action and is removed
     assert.equal(await page.evaluate(() => (window as any).outcome), '');
     await page.getByRole('button', {name: '解説', exact: true}).click();
     await dialog.getByText('保存とコミット').waitFor();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+        (window as any).advances = 0;
+        document.addEventListener('keydown', e => {
+            if (e.code === 'ArrowRight' && !document.querySelector('dialog[open]')) (window as any).advances++;
+        });
+    });
+    const pending = page.context().waitForEvent('page');
+    await page.locator('[data-guide-help=simulator]').click();
+    const simulator = await pending;
+    await simulator.waitForLoadState();
+    await simulator.evaluate(() => {
+        const channel = new BroadcastChannel('git-practice-' + new URL(location.href).searchParams.get('practice'));
+        channel.postMessage({route: location.pathname + location.hash, prompt: '履歴の数を確認しよう。'});
+        channel.close();
+    });
+    await page.locator('[data-guide-result]').waitFor();
+    assert.equal(await page.evaluate(() => (window as any).advances), 0);
+    await page.locator('[data-guide-result] button').click();
+    await page.waitForFunction(() => (window as any).advances === 1);
+    assert.equal(await dialog.count(), 0);
     await page.evaluate(() => (window as any).lifetime.abort());
     assert.equal(await page.locator('.tw-help-tools, dialog.tw-help-panel').count(), 0);
     assert.equal(await page.evaluate(() => (window as any).outcome), '');
