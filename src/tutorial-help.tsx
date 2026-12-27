@@ -41,7 +41,19 @@ export function registerTutorialHelp(runtime: EventPort) {
                     fetch(url, {...options, signal: abort.signal, referrerPolicy: 'no-referrer'}));
                 if (abort.signal.aborted) return;
                 if (lesson.id !== unit) throw new Error('Mismatched tutorial unit');
-                ReactDOM.render(<LessonHelp ja={ja} lesson={lesson}/>, container);
+                // Wait for the modal to close before the stage keymap handles nextAction.
+                // A replaced unit must never advance the new story.
+                const continueLesson = () => queueMicrotask(() => {
+                    const doc = container.ownerDocument;
+                    if (abort.signal.aborted || !container.isConnected || !doc.defaultView) return;
+                    const view = doc.defaultView;
+                    for (const type of ['keydown', 'keyup']) {
+                        doc.body.dispatchEvent(new view.KeyboardEvent(type, {
+                            key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true
+                        }));
+                    }
+                });
+                ReactDOM.render(<LessonHelp ja={ja} lesson={lesson} continueLesson={continueLesson}/>, container);
             } catch {
                 if (!abort.signal.aborted) ReactDOM.render(<LessonHelp ja={ja} lesson={fallback} retry={load}/>, container);
             }
