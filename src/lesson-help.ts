@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import type {GuideLesson, LessonStep} from './lesson.js';
 
-export type HelpContent = Pick<GuideLesson, 'title' | 'summary' | 'sections' | 'diagrams'>;
+export type HelpContent = Pick<GuideLesson, 'title' | 'summary' | 'sections' | 'diagrams' | 'simulator'>;
 export type Reference = NonNullable<LessonStep['links']>[number];
 
 // The same material is often linked from both the exercise and the review.

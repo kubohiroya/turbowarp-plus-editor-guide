@@ -29,6 +29,7 @@ export interface GuideLesson {
     id: string;
     title: string;
     summary: string;
+    simulator?: string;
     diagrams?: readonly LessonDiagram[];
     actors: Readonly<Record<string, LessonActor>>;
     sprite: LessonSprite;
