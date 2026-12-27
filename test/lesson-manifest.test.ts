@@ -106,3 +106,12 @@ test('a lesson keeps its broadcast namespace across toggles and isolates another
     assert.deepEqual(await message(first), await message(first));
     assert.notDeepEqual(await message(first), await message(second));
 });
+
+test('simulators resolve within the lesson site, preserving query and hash', async () => {
+    const open = (simulator: unknown) => loadLessonManifest('talk-lessons/u.json', 'https://example.org/',
+        async () => new Response(JSON.stringify({...manifest(), simulator})));
+    assert.equal((await open('../lab.html?unit=3#commit')).simulator, 'https://example.org/lab.html?unit=3#commit');
+    for (const value of [undefined, 'javascript:alert(1)', '//other.example/a.html', '/a.zip', true, 'https://u@example.org/a.html']) {
+        assert.equal((await open(value)).simulator, undefined);
+    }
+});

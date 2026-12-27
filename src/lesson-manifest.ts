@@ -8,6 +8,7 @@ export interface LessonManifest {
     id: string;
     title: string;
     summary: string;
+    simulator?: string;
     diagrams?: LessonDiagram[];
     sprite: string;
     isolateBroadcasts?: boolean;
@@ -95,8 +96,19 @@ export async function loadLessonManifest(source: string, pageURL: string, reques
                     .map((link: {label: string; url: string}) => ({label: link.label, url: referenceURL(link.url, url)}))} : {})};
         })};
     });
+    // A simulator is an optional HTML page on the lesson's own site.
+    let simulator: string | undefined;
+    if (typeof manifest.simulator === 'string') {
+        try {
+            const target = new URL(assetURL(manifest.simulator, url));
+            if (target.pathname.endsWith('.html')) simulator = target.href;
+        } catch {
+            // Keep the lesson available if the practice URL is invalid.
+        }
+    }
     const diagrams = readDiagrams(manifest.diagrams, url);
     return {id: manifest.id, title: manifest.title, summary: manifest.summary, actors,
+        ...(simulator ? {simulator} : {}),
         ...(diagrams.length ? {diagrams} : {}),
         sprite: {load: load(manifest.sprite, manifest.isolateBroadcasts)}, sections};
 }

@@ -20,6 +20,7 @@ async function openLesson(t: TestContext) {
                 .map((url, i) => ({url, label:'資料'+i}));
             const lesson = {id:'test', title:'練習の進め方', summary:'この単元の要点', sprite:{load},
                 actors:{pura:actor('プラ'),moko:actor('モコ')},
+                simulator: mode === 'git' ? 'https://help.test/history-lab.html?unit=8#branch' : undefined,
                 diagrams: mode === 'git' ? ['Gitの機能','Git・GitHubの用語','Plus Editorの機能','FAQ']
                     .map((category,i) => ({category, title:'図'+i,
                         description:['この単元の要点','変更前 → 編集中 → 変更後','説明2','説明3'][i],
@@ -148,4 +149,21 @@ test('only the selected diagram loads in notes, with automatic animation, reduce
     await image.waitFor();
     await button('閉じる').click();
     assert.equal(await dialog.count(), 0);
+});
+
+test('practice opens the unit in a separate tab without moving the current line', async t => {
+    const {page, line} = await openLesson(t);
+    const trigger = page.locator('[data-guide-help="simulator"]');
+    assert.equal(await trigger.count(), 0);
+    await page.evaluate(() => (window as any).mount('git'));
+    const before = await line.getAttribute('data-line-id');
+    const opened = page.context().waitForEvent('page');
+    await trigger.click();
+    const tab = await opened;
+    await tab.waitForURL('https://help.test/history-lab.html?unit=8#branch');
+    assert.equal(await tab.evaluate(() => window.opener === null), true);
+    await tab.close();
+    assert.equal(await line.getAttribute('data-line-id'), before);
+    await page.evaluate(() => (window as any).mount('none'));
+    assert.equal(await trigger.count(), 0);
 });

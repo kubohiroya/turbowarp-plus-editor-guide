@@ -7,6 +7,11 @@ import {lessonNotes, lessonReferences, type HelpContent} from './lesson-help.js'
 const styles = `
 .tw-help-tools{display:inline-flex;align-items:center;gap:6px;flex:none;pointer-events:auto}
 .tw-help-tools button{display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
+.tw-help-tools:has([data-guide-help=simulator]){gap:4px}
+.tw-help-tools:has([data-guide-help=simulator]) button{padding-inline:7px}
+.tw-help-tools button[data-guide-help=simulator]{background:#07695e;color:white;border-color:#49c6b3}
+.tw-help-tools button[data-guide-help=simulator]:hover{background:#064f49;color:white}
+@container (max-width:420px){.tw-help-tools:has([data-guide-help=simulator]) button svg{display:none}}
 .tw-help-tools button:disabled{opacity:.55;cursor:default}
 .tw-help-tools button:focus-visible,.tw-help-panel :focus-visible{outline:3px solid #8964ef;outline-offset:2px}
 .tw-help-panel{--ink:#202e49;--muted:#475a77;--tint:#f0edff;--accent:#5b3bb4;--line:#d9dfed;--paper:white;
@@ -102,6 +107,12 @@ export function LessonHelp({lesson, ja, loading, retry}: Props) {
     const title = panel === 'notes' ? explain : references;
     return <span ref={tools} className="tw-help-tools" data-kamishibai-keymap-ignore="">
         <style>{styles}{lesson.diagrams?.length ? diagramStyles : ''}</style>
+        {lesson.simulator && <button type="button" data-guide-help="simulator"
+            title={(ja ? 'シミュレーターで練習する' : 'Practice in the simulator') + ' · ' + newTab}
+            onClick={event => {
+                event.stopPropagation();
+                event.currentTarget.ownerDocument.defaultView?.open(lesson.simulator!, '_blank', 'noopener,noreferrer');
+            }}>{ja ? '練習 ↗' : 'Practice ↗'}</button>}
         <button type="button" data-guide-help="notes" aria-haspopup="dialog" onClick={open('notes')}>{icon(true)}{explain}</button>
         <button type="button" data-guide-help="references" onClick={open('references')} aria-haspopup={links.length === 1 ? undefined : 'dialog'}
             disabled={!links.length && !retry && !loading}
