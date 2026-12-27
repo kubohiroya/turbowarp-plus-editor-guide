@@ -20,7 +20,8 @@ async function openLesson(t: TestContext) {
                 .map((url, i) => ({url, label:'資料'+i}));
             const lesson = {id:'test', title:'練習の進め方', summary:'この単元の要点', sprite:{load},
                 actors:{pura:actor('プラ'),moko:actor('モコ')},
-                simulator: mode === 'git' ? 'https://help.test/history-lab.html?unit=8#branch' : undefined,
+                simulator: mode === 'linked' ? 'https://help.test/turbowarp-plus-guides-git/history-lab.html#branch' :
+                    mode === 'git' ? 'https://help.test/history-lab.html?unit=8#branch' : undefined,
                 diagrams: mode === 'git' ? ['Gitの機能','Git・GitHubの用語','Plus Editorの機能','FAQ']
                     .map((category,i) => ({category, title:'図'+i,
                         description:['この単元の要点','変更前 → 編集中 → 変更後','説明2','説明3'][i],
@@ -43,6 +44,7 @@ async function openLesson(t: TestContext) {
     const page = await browser.newPage({viewport: {width: 320, height: 610}});
     page.setDefaultTimeout(4500);
     await page.context().route('https://help.test/**', r => r.fulfill({contentType: 'text/html', body: 'OK'}));
+    await page.goto('https://help.test/editor.html');
     await page.setContent('<!doctype html><meta charset="utf-8"><main style="width:100%;height:580px"></main>');
     await page.addScriptTag({content: bundle.outputFiles[0]!.text});
     const button = (name: string) => page.getByRole('button', {name, exact:true});
@@ -166,4 +168,26 @@ test('practice opens the unit in a separate tab without moving the current line'
     assert.equal(await line.getAttribute('data-line-id'), before);
     await page.evaluate(() => (window as any).mount('none'));
     assert.equal(await trigger.count(), 0);
+});
+
+test('a matching simulator result adds a reflection and lets the learner continue once', async t => {
+    const {page, dialog, line} = await openLesson(t);
+    await page.evaluate(() => (window as any).mount('linked'));
+    const before = await line.getAttribute('data-line-id');
+    const opened = page.context().waitForEvent('page');
+    await page.locator('[data-guide-help=simulator]').click();
+    const tab = await opened;
+    await tab.waitForLoadState();
+    await tab.evaluate(() => {
+        const channel = new BroadcastChannel('git-practice-' + new URL(location.href).searchParams.get('practice'));
+        channel.postMessage({route: location.pathname + '#merge', prompt: 'wrong unit'});
+        channel.postMessage({route: location.pathname + location.hash, prompt: '枝の出発点はどこ？'});
+        channel.close();
+    });
+    await dialog.waitFor();
+    assert.match(await dialog.innerText(), /枝の出発点/);
+    assert.equal(await line.getAttribute('data-line-id'), before);
+    await dialog.locator('[data-guide-result] button').click();
+    assert.notEqual(await line.getAttribute('data-line-id'), before);
+    assert.equal(await dialog.count(), 0);
 });

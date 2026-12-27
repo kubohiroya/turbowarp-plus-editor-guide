@@ -50,15 +50,27 @@ function destination(href: string) {
     return host + hash;
 }
 
-type Panel = 'notes' | 'references';
+type Panel = 'notes' | 'references' | 'practice';
 interface Props {
     lesson: HelpContent;
     ja: boolean;
     loading?: boolean;
     retry?: () => void;
+    continueLesson?: () => void;
 }
 
-export function LessonHelp({lesson, ja, loading, retry}: Props) {
+export function LessonHelp({lesson, ja, loading, retry, continueLesson}: Props) {
+    const session = useRef<BroadcastChannel>();
+    const [reply, setReply] = useState('');
+    const [waiting, setWaiting] = useState(false);
+    useLayoutEffect(() => {
+        setReply('');
+        setWaiting(false);
+        return () => {
+            session.current?.close();
+            session.current = undefined;
+        };
+    }, [lesson.simulator]);
     const [panel, setPanel] = useState<Panel | null>(null);
     const tools = useRef<HTMLSpanElement>(null);
     const dialog = useRef<HTMLDialogElement>(null);
@@ -104,15 +116,38 @@ export function LessonHelp({lesson, ja, loading, retry}: Props) {
     const close = () => setPanel(null);
     const paragraphs = (label: string, lines: string[]) => lines.length > 0 &&
         <><h3>{label}</h3>{lines.map(text => <p key={text}>{text}</p>)}</>;
-    const title = panel === 'notes' ? explain : references;
+    const title = panel === 'practice' ? (ja ? '模擬練習を達成！' : 'Practice complete') :
+        panel === 'notes' ? explain : references;
     return <span ref={tools} className="tw-help-tools" data-kamishibai-keymap-ignore="">
         <style>{styles}{lesson.diagrams?.length ? diagramStyles : ''}</style>
         {lesson.simulator && <button type="button" data-guide-help="simulator"
             title={(ja ? 'シミュレーターで練習する' : 'Practice in the simulator') + ' · ' + newTab}
             onClick={event => {
                 event.stopPropagation();
-                event.currentTarget.ownerDocument.defaultView?.open(lesson.simulator!, '_blank', 'noopener,noreferrer');
-            }}>{ja ? '練習 ↗' : 'Practice ↗'}</button>}
+                const view = event.currentTarget.ownerDocument.defaultView!;
+                const target = new URL(lesson.simulator!, view.location.href);
+                if (view.location.origin === target.origin && target.pathname.includes('/turbowarp-plus-guides-git/') &&
+                    view.BroadcastChannel && view.crypto?.randomUUID) {
+                    const attempt = view.crypto.randomUUID();
+                    target.searchParams.set('practice', attempt);
+                    session.current?.close();
+                    const channel = new view.BroadcastChannel('git-practice-' + attempt);
+                    session.current = channel;
+                    trigger.current = event.currentTarget;
+                    setWaiting(true);
+                    setReply('');
+                    channel.onmessage = ({data}) => {
+                        if (session.current !== channel || data?.route !== target.pathname + target.hash ||
+                            typeof data.prompt !== 'string' || !data.prompt || data.prompt.length > 250) return;
+                        channel.close();
+                        session.current = undefined;
+                        setWaiting(false);
+                        setReply(data.prompt);
+                        setPanel('practice');
+                    };
+                }
+                view.open(target.href, '_blank', 'noopener,noreferrer');
+            }}>{waiting ? (ja ? '練習中 ↗' : 'Practicing ↗') : ja ? '練習 ↗' : 'Practice ↗'}</button>}
         <button type="button" data-guide-help="notes" aria-haspopup="dialog" onClick={open('notes')}>{icon(true)}{explain}</button>
         <button type="button" data-guide-help="references" onClick={open('references')} aria-haspopup={links.length === 1 ? undefined : 'dialog'}
             disabled={!links.length && !retry && !loading}
@@ -129,6 +164,17 @@ export function LessonHelp({lesson, ja, loading, retry}: Props) {
                     <button type="button" onClick={close}>{ja ? '閉じる' : 'Close'}</button>
                 </div>
                 <div className="tw-help-body" tabIndex={0}>
+                    {panel === 'practice' && reply && <div data-guide-result="practice">
+                        <h3>{ja ? 'モコ' : 'Moko'}</h3>
+                        <p>{ja ? 'できたよ！ 練習の結果を一緒に振り返ろう。' : 'We did it! Let’s check what changed.'}</p>
+                        <h3>{ja ? 'プラ' : 'Pura'}</h3>
+                        <p>{reply}</p>
+                        <p>{ja ? 'ここでの操作は練習用だよ。実際の作品や共有先は変わらないよ。' :
+                            'This practice leaves your actual project and remote unchanged.'}</p>
+                        <button type="button" onClick={() => {close(); continueLesson?.();}}>
+                            {ja ? '会話を続ける →' : 'Continue the conversation →'}
+                        </button>
+                    </div>}
                     {panel === 'notes' && <>
                         {!!lesson.diagrams?.length && <LessonDiagrams key={lesson.diagrams[0]!.src}
                             diagrams={lesson.diagrams} points={notes.points} view={tools.current.ownerDocument.defaultView!} ja={ja}/>}
