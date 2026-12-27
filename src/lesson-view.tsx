@@ -142,7 +142,7 @@ export class LessonView extends React.Component<Props, ViewState> {
                 {this.state.away && <button type="button" className="tw-lesson-latest" onClick={() => {this.log.current!.scrollTop = this.log.current!.scrollHeight; this.onScroll();}}>{ja ? '会話の末尾へ ↓' : 'Latest messages ↓'}</button>}
             </div>
             <footer className="tw-lesson-footer"><button type="button" disabled={this.state.section === 0 && this.state.action === 0} onClick={() => controller.action(-1)}>{ja ? '← 前' : '← Previous'}</button>
-                <LessonHelp lesson={lesson} ja={ja}/>
+                <LessonHelp lesson={lesson} ja={ja} continueLesson={() => controller.action(1)}/>
                 <button type="button" disabled={this.state.section === 3 && this.state.action === lesson.sections[3]!.steps.length - 1} onClick={() => controller.action(1)}>{ja ? '次 →' : 'Next →'}</button></footer>
             <span className="tw-lesson-live" aria-live="polite" aria-atomic="true">{lesson.actors[current.actor]!.name}：{current.text}</span>
         </section>;
