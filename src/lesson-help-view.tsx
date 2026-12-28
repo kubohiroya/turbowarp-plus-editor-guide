@@ -12,6 +12,10 @@ const styles = `
 .tw-help-tools button[data-guide-help=simulator]{background:#07695e;color:white;border-color:#49c6b3}
 .tw-help-tools button[data-guide-help=simulator]:hover{background:#064f49;color:white}
 @container (max-width:420px){.tw-help-tools:has([data-guide-help=simulator]) button svg{display:none}}
+/* The English labels are longer. Keep them on one row with the editor's stage button and the green flag. */
+@container (max-width:420px){.plus-tutorial-toolbar .tw-help-en{gap:4px}
+ .plus-tutorial-toolbar .tw-help-en button{padding-inline:5px;font-size:11px}
+ .plus-tutorial-toolbar .tw-help-en button svg{display:none}}
 .tw-help-tools button:disabled{opacity:.55;cursor:default}
 .tw-help-tools button:focus-visible,.tw-help-panel :focus-visible{outline:3px solid #8964ef;outline-offset:2px}
 .tw-help-panel{--ink:#202e49;--muted:#475a77;--tint:#f0edff;--accent:#5b3bb4;--line:#d9dfed;--paper:white;
@@ -118,7 +122,7 @@ export function LessonHelp({lesson, ja, loading, retry, continueLesson}: Props) 
         <><h3>{label}</h3>{lines.map(text => <p key={text}>{text}</p>)}</>;
     const title = panel === 'practice' ? (ja ? '模擬練習を達成！' : 'Practice complete') :
         panel === 'notes' ? explain : references;
-    return <span ref={tools} className="tw-help-tools" data-kamishibai-keymap-ignore="">
+    return <span ref={tools} className={'tw-help-tools' + (ja ? '' : ' tw-help-en')} data-kamishibai-keymap-ignore="">
         <style>{styles}{lesson.diagrams?.length ? diagramStyles : ''}</style>
         {lesson.simulator && <button type="button" data-guide-help="simulator"
             title={(ja ? 'シミュレーターで練習する' : 'Practice in the simulator') + ' · ' + newTab}
