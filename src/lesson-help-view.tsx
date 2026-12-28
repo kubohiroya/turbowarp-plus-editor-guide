@@ -16,6 +16,11 @@ const styles = `
 @container (max-width:420px){.plus-tutorial-toolbar .tw-help-en{gap:4px}
  .plus-tutorial-toolbar .tw-help-en button{padding-inline:5px;font-size:11px}
  .plus-tutorial-toolbar .tw-help-en button svg{display:none}}
+/* On a 1280px screen only the icon of the references fits. Lessons mention "Explanation" by name, so its label stays.
+   With the practice button the row is too long either way. */
+@container (max-width:285px){.plus-tutorial-toolbar .tw-help-en:not(:has([data-guide-help=simulator])) [data-guide-help=references]{position:relative;min-height:28px}
+ .plus-tutorial-toolbar .tw-help-en:not(:has([data-guide-help=simulator])) [data-guide-help=references] svg{display:block}
+ .plus-tutorial-toolbar .tw-help-en:not(:has([data-guide-help=simulator])) [data-guide-help=references] span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 .tw-help-tools button:disabled{opacity:.55;cursor:default}
 .tw-help-tools button:focus-visible,.tw-help-panel :focus-visible{outline:3px solid #8964ef;outline-offset:2px}
 .tw-help-panel{--ink:#202e49;--muted:#475a77;--tint:#f0edff;--accent:#5b3bb4;--line:#d9dfed;--paper:white;
@@ -155,8 +160,8 @@ export function LessonHelp({lesson, ja, loading, retry, continueLesson}: Props) 
         <button type="button" data-guide-help="notes" aria-haspopup="dialog" onClick={open('notes')}>{icon(true)}{explain}</button>
         <button type="button" data-guide-help="references" onClick={open('references')} aria-haspopup={links.length === 1 ? undefined : 'dialog'}
             disabled={!links.length && !retry && !loading}
-            title={links.length === 1 ? newTab : !links.length && !retry && !loading ? unavailable : undefined}>
-            {icon(false)}{references}
+            title={links.length === 1 ? references + ' · ' + newTab : !links.length && !retry && !loading ? unavailable : references}>
+            {icon(false)}<span>{references}</span>
         </button>
         {panel && tools.current && createPortal(
             <dialog ref={dialog} role="dialog" className="tw-help-panel" aria-label={title + ' · ' + lesson.title}
