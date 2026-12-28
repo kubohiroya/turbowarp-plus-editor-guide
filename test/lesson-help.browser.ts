@@ -191,3 +191,37 @@ test('a matching simulator result adds a reflection and lets the learner continu
     assert.notEqual(await line.getAttribute('data-line-id'), before);
     assert.equal(await dialog.count(), 0);
 });
+
+test('the English help buttons share one row with the stage button in a narrow run view', async t => {
+    const bundle = await build({stdin: {loader: 'tsx', resolveDir: process.cwd(), contents: `
+        import React from 'react';
+        import ReactDOM from 'react-dom';
+        import {LessonHelp} from './src/lesson-help-view';
+        const lesson = {id:'test', title:'Test', summary:'', sections:[]};
+        window.show = ja => ReactDOM.render(<LessonHelp lesson={lesson} ja={ja}/>, document.querySelector('.plus-tutorial-toolbar > span'));
+    `}, bundle: true, write: false, platform: 'browser', define: {'process.env.NODE_ENV': '"production"'}});
+    const browser = await chromium.launch({headless: true});
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    // The toolbar and its rules follow the editor (turbowarp-plus-editor-workbench, src/editor.css).
+    await page.setContent(`<!doctype html><meta charset="utf-8"><style>
+        .plus-tutorial-toolbar{container-type:inline-size;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;white-space:nowrap}
+        .plus-tutorial-toolbar button{font:600 12px/1.6 sans-serif;border:1px solid;border-radius:16px;padding:4px 10px;flex:0 0 auto}
+        .plus-tutorial-toolbar>button{order:1;min-inline-size:7em}
+        label{display:inline-flex;align-items:center;gap:4px;min-height:28px;font:600 12px/1.4 sans-serif}label input{margin:0}
+        @container (max-width:340px){label span span{display:none}}
+        @container (max-width:290px){label span{display:none}label::after{content:"↗"}}
+        </style><div class="plus-tutorial-toolbar"><button>Stage</button><span></span><label><span>Pop-out guide</span><input type="checkbox"></label></div>`);
+    await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    for (const ja of [false, true]) for (const width of [288, 368, 440]) {
+        await page.evaluate(({ja, width}) => {
+            document.querySelector<HTMLElement>('.plus-tutorial-toolbar')!.style.width = width + 'px';
+            (window as any).show(ja);
+        }, {ja, width});
+        const rows = await page.locator('.plus-tutorial-toolbar').locator('button, label').evaluateAll(items =>
+            items.map(item => {const {y, height} = item.getBoundingClientRect(); return y + height / 2;}));
+        assert.equal(rows.length, 4);
+        assert.ok(Math.max(...rows) - Math.min(...rows) < 1, `${ja ? 'ja' : 'en'} ${width}px: ${rows}`);
+    }
+    for (const name of ['解説', '参考']) assert.equal(await page.getByRole('button', {name}).locator('svg').isVisible(), true);
+});
