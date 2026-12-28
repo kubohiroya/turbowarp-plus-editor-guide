@@ -173,3 +173,59 @@ test('a lesson URL launches the pair from chat, retargets in flight and respects
     assert.equal(await toggle.isChecked(), false);
     assert.equal(imports, 3);
 });
+
+test('the lesson window makes room for a pointed panel that it would cover', async t => {
+    const bundle = await build({stdin: {resolveDir: process.cwd(), loader: 'ts', contents: `
+        import {attachEditorGuide} from './src/host';
+        const targets = [{id:'stage', isStage:true}];
+        const vm = {
+            runtime: {targets, renderer:{canvas:document.createElement('canvas'),
+                getBounds:()=>({left:0,right:70,bottom:0,top:80}), updateDrawableVisible(){},
+                extractDrawableScreenSpace:()=>({imageData:new ImageData(70,80)})}},
+            async addSprite(){targets.push({id:String(targets.length),drawableID:targets.length,visible:false})},
+            editingTarget:null, setEditingTarget(id){vm.editingTarget={id}},
+            extensionManager:{addBuiltinExtension(){},isExtensionLoaded:()=>true}
+        };
+        const host = attachEditorGuide({vm, document, locale:'ja'});
+        window.draw = () => host.sprites.afterExecute();
+    `}, bundle: true, write: false, platform: 'browser', target: 'es2017', define: {'process.env.NODE_ENV': '"production"'}});
+    const browser = await chromium.launch({headless: true}); t.after(() => browser.close());
+    const actor = {name: 'actor', icon: 'image.png', sprite: 'actor.sprite3'};
+    const lesson = {version: 1, id: 'test', title: 'Test', summary: 'Test', sprite: 'practice.sprite3',
+        actors: {pura: actor, moko: actor}, sections: [0, 1, 2, 3].map(i => ({
+            id: String(i), title: String(i), steps: [{id: String(i), actor: i % 2 ? 'moko' : 'pura', text: 'Line ' + i,
+                ...(i === 1 ? {point: 'editor.pair'} : {}), placement: {pura: {target: 'editor.fileMenu'}, moko: {target: 'editor.fileMenu'}}}]
+        }))};
+    for (const [width, moves] of [[1440, true], [900, false]] as const) {
+        const page = await browser.newPage({viewport: {width, height: 900}, reducedMotion: 'reduce'});
+        page.setDefaultTimeout(5000);
+        await page.route('**/*', route => new URL(route.request().url()).pathname.endsWith('.json') ?
+            route.fulfill({json: lesson, headers: {'access-control-allow-origin': '*'}}) :
+            route.fulfill({contentType: 'text/html; charset=utf-8', body: `<body style="margin:0"><div class="menu-bar_file-group_x">
+                <div style="display:inline-block"><span class="menu-bar_collapsible-label_x">ファイル</span></div>
+                <div style="display:inline-block"><span class="menu-bar_collapsible-label_x">パネル</span></div></div>
+                <aside hidden style="position:fixed;inset:48px 0 0 auto;width:420px"><div class="tw-pair-panel" style="height:100%"></div></aside>`}));
+        await page.goto('https://editor.test/?twPlusLesson=' + encodeURIComponent('https://editor.test/lesson.json'));
+        await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+        const surface = page.locator('[data-tw-guide-lesson-window]');
+        await surface.waitFor();
+        const settle = async () => {
+            for (let i = 0; i < 5; i++) await page.evaluate(() => new Promise(resolve => {(window as any).draw(); requestAnimationFrame(resolve);}));
+            return Math.round((await surface.boundingBox())!.x);
+        };
+        await page.locator('[data-tw-guide-sprite]').first().waitFor({state: 'attached'});
+        const home = await settle();
+        await surface.getByRole('button', {name: '次 →', exact: true}).click();
+        await page.waitForFunction(() => {(window as any).draw(); return document.querySelector('[data-tw-guide-point]');});
+        assert.equal(await settle(), home, 'the menu is not under the window');
+        await page.locator('aside').evaluate(element => element.removeAttribute('hidden'));
+        assert.equal(await settle(), moves ? 16 : home, `${width}: the open panel`);
+        if (moves) {
+            const [window, panel] = [(await surface.boundingBox())!, (await page.locator('aside').boundingBox())!];
+            assert.ok(window.x + window.width <= panel.x, 'the conversation and the panel stand side by side');
+        }
+        await surface.getByRole('button', {name: '次 →', exact: true}).click();
+        assert.equal(await settle(), home, 'the next line without a point brings the window back');
+        await page.close();
+    }
+});

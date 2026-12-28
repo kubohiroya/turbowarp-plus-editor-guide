@@ -196,6 +196,23 @@ export function GuideView({guide, locale = 'en'}: {guide: Guide; locale?: string
             overlayClickAction: false, dismissKeyAction: 'close', scrollDuration: 0, targetWaitTimeout: 0, zIndex: 2147483000}}
         locale={{close: ja ? '案内を閉じる' : 'Close guide'}} />;
 }
+/**
+ * The lesson window stands at the right, where a panel drawer opens too. While the place to look at is mostly under
+ * the window, stand at the left instead, if the two fit side by side. A size the learner chose stays as it is.
+ */
+function makeRoom(surface: HTMLElement, rect?: DOMRect) {
+    const view = surface.ownerDocument.defaultView!;
+    const {width, top, bottom} = surface.getBoundingClientRect();
+    if (!width) return;
+    const home = view.innerWidth - 16 - width;
+    const across = rect ? Math.min(rect.right, home + width) - Math.max(rect.left, home) : 0;
+    const down = rect ? Math.min(rect.bottom, bottom) - Math.max(rect.top, top) : 0;
+    const covered = !!rect && across > 0 && down > 0 && across * down > rect.width * rect.height / 2;
+    const aside = covered && rect!.left >= width + 32;
+    const left = aside ? '16px' : '', right = aside ? 'auto' : '16px';
+    if (surface.style.left !== left) surface.style.left = left;
+    if (surface.style.right !== right) surface.style.right = right;
+}
 export function attachEditorGuide({vm, document, locale = 'en', targets, getBlockly, onError, requestTutorialLayout}: EditorGuideOptions) {
     const manager = vm.extensionManager;
     if (!manager?.addBuiltinExtension || !document?.body) {
@@ -226,7 +243,8 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
         const surface = options.container || document.createElement('div');
         if (surface.ownerDocument !== document) throw new Error('Lesson must use the editor document');
         const controller = new LessonController(lesson, vm as LessonVm, sprites,
-            () => surface.querySelector('.tw-lesson-log')?.getBoundingClientRect());
+            () => surface.querySelector('.tw-lesson-log')?.getBoundingClientRect(),
+            options.container ? undefined : rect => makeRoom(surface, rect));
         if (!options.container) {
             surface.dataset.twGuideLessonWindow = 'true';
             surface.style.cssText = 'position:fixed;right:16px;top:60px;width:min(560px,calc(100vw - 32px));height:min(680px,calc(100vh - 80px));z-index:2147482990;resize:both;overflow:hidden;';
