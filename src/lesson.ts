@@ -85,8 +85,11 @@ export class LessonController {
     private disposed = false;
     private cleanups: Array<() => void> = [];
     private readonly origin?: () => DOMRect | undefined;
-    constructor(lesson: GuideLesson, vm: LessonVm, sprites: Presenter, origin?: () => DOMRect | undefined) {
+    private readonly onPoint?: (rect?: DOMRect) => void;
+    constructor(lesson: GuideLesson, vm: LessonVm, sprites: Presenter, origin?: () => DOMRect | undefined,
+        onPoint?: (rect?: DOMRect) => void) {
         this.origin = origin;
+        this.onPoint = onPoint;
         if (!lesson.id || !lesson.title || !lesson.summary || Object.keys(lesson.actors).length !== 2 ||
             !lesson.actors.pura || !lesson.actors.moko || lesson.sections.length !== 4 ||
             lesson.sections.some(section => !section.steps.length)) throw new Error('Invalid lesson');
@@ -237,7 +240,7 @@ export class LessonController {
                 if (index >= 0 && target.currentCostume !== index) target.setCostume(index);
             }
             const practiceId = this.ids.get('lesson')!;
-            const options: SpritePlaceOptions = {side: 'bottom', pair: {id: 'lesson:' + practiceId, origin: this.origin, index: index as 0 | 1,
+            const options: SpritePlaceOptions = {side: 'bottom', pair: {id: 'lesson:' + practiceId, origin: this.origin, onPoint: this.onPoint, index: index as 0 | 1,
                 ...(actor === step.actor ? {onSpeechVisible} : {}),
                 ...(step.point ? {cue: {point: step.point, practiceId}} : {})},
                 message: actor === step.actor ? step.text : '', signal, showWhenHidden: true,

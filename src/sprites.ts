@@ -25,7 +25,7 @@ export interface SpriteRuntimePort {
 export interface SpriteLease {id: number; spriteId: string}
 export interface SpritePlaceOptions {side?: SpriteSide; offsetX?: number; offsetY?: number; message?: string;
     signal?: AbortSignal; onLost?(reason: string): void; showWhenHidden?: boolean;
-    pair?: {id: string; index: 0 | 1; origin?: () => DOMRect | undefined; cue?: PointBinding; onSpeechVisible?(visible: boolean): void}}
+    pair?: {id: string; index: 0 | 1; origin?: () => DOMRect | undefined; onPoint?(rect?: DOMRect): void; cue?: PointBinding; onSpeechVisible?(visible: boolean): void}}
 interface PointEditor {workspace(): PointWorkspace | undefined; editing(): string | undefined}
 interface Pose {x: number; y: number; scale: number}
 interface Binding {
@@ -366,6 +366,8 @@ export class GuideSprites {
                     return;
                 }
             }
+            // The conversation may be a window over the place to look at. Let it make room before the pair is placed.
+            first.pair!.onPoint?.(rect);
             const layout = rect && pointLayout(view, rect, first.width + second.width + 12,
                 Math.max(first.height, second.height), typeof cue?.point === 'string' && cue.point.startsWith('code.'),
                 first.pair!.origin?.());
