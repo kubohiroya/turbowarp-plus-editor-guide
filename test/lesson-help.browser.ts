@@ -213,7 +213,7 @@ test('the English help buttons share one row with the stage button in a narrow r
         @container (max-width:290px){label span{display:none}label::after{content:"↗"}}
         </style><div class="plus-tutorial-toolbar"><button>Stage</button><span></span><label><span>Pop-out guide</span><input type="checkbox"></label></div>`);
     await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-    for (const ja of [false, true]) for (const width of [288, 368, 440]) {
+    for (const ja of [false, true]) for (const width of [259, 288, 368, 440]) {
         await page.evaluate(({ja, width}) => {
             document.querySelector<HTMLElement>('.plus-tutorial-toolbar')!.style.width = width + 'px';
             (window as any).show(ja);
@@ -222,6 +222,11 @@ test('the English help buttons share one row with the stage button in a narrow r
             items.map(item => {const {y, height} = item.getBoundingClientRect(); return y + height / 2;}));
         assert.equal(rows.length, 4);
         assert.ok(Math.max(...rows) - Math.min(...rows) < 1, `${ja ? 'ja' : 'en'} ${width}px: ${rows}`);
+        // The references lose their visible label only where it does not fit, never their name.
+        const references = page.getByRole('button', {name: ja ? '参考' : 'References', exact: true});
+        assert.equal((await references.locator('span').boundingBox())!.width > 1, ja || width > 285);
+        const explanation = (await page.getByRole('button', {name: ja ? '解説' : 'Explanation', exact: true}).boundingBox())!;
+        assert.ok(explanation.width > 40 && Math.abs((await references.boundingBox())!.height - explanation.height) < 3);
     }
     for (const name of ['解説', '参考']) assert.equal(await page.getByRole('button', {name}).locator('svg').isVisible(), true);
 });
