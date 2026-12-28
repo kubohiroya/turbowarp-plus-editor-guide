@@ -21,12 +21,35 @@ export function editorTargets(document: Document, getWorkspace: () => WorkspaceD
     const menu = (...names: string[]) => () => all('[class*="menu-bar_file-group"] [class*="menu-bar_collapsible-label"]')
         .filter(element => names.includes(element.textContent?.trim() || ''))
         .map(element => element.parentElement!).filter(Boolean);
+    const shown = (selector: string) => all(selector).filter(element =>
+        !element.closest('[hidden], [aria-hidden="true"], [inert]') && element.getClientRects().length > 0);
+    const panelMenu = menu('パネル', 'Panels');
+    /**
+     * The pair programming panel is opened from the Panels menu, and its button stays in the menu bar only while
+     * the work is going on. Point to the next thing to press until the panel is open, and then to the panel.
+     */
+    const pair = () => {
+        const [panel] = shown('.tw-pair-panel');
+        if (panel) return [panel];
+        const name = /^(?:ペアプログラミング|Pair programming)$/i;
+        const [item] = shown('.tw-project-file-menu__submenu-trigger')
+            .filter(element => name.test(element.textContent?.trim() || ''));
+        if (item?.getAttribute('aria-expanded') === 'true') {
+            const [drawer] = shown('.tw-project-file-menu__submenu-items [role="menuitemradio"]').filter(element =>
+                element.closest('.tw-project-file-menu__submenu') === item.closest('.tw-project-file-menu__submenu') &&
+                /(?:引出しで表示|Show in the drawer)$/.test(element.textContent?.trim() || ''));
+            if (drawer) return [drawer];
+        }
+        if (item) return [item];
+        const button = shown('button.tw-pair-trigger');
+        return button.length ? button : panelMenu();
+    };
     const labelled = (...labels: string[]) => labels.map(label => `[aria-label="${label}"]`).join(', ');
     return [
         {id: 'editor.fileMenu', label: 'ファイルメニュー / File menu', resolve: menu('ファイル', 'File')},
         {id: 'editor.editMenu', label: '編集メニュー / Edit menu', resolve: menu('編集', 'Edit')},
         {id: 'editor.codeMenu', label: 'コードメニュー / Code menu', resolve: menu('コード', 'Code')},
-        {id: 'editor.panelMenu', label: 'パネルメニュー / Panels menu', resolve: menu('パネル', 'Panels')},
+        {id: 'editor.panelMenu', label: 'パネルメニュー / Panels menu', resolve: panelMenu},
         {id: 'editor.logo', label: 'TurboWarp Plus メニュー / TurboWarp Plus menu',
             resolve: () => all('details.tw-info-menu__leading > summary')},
         {id: 'editor.projectTitle', label: '作品のタイトル / Project title',
@@ -46,7 +69,7 @@ export function editorTargets(document: Document, getWorkspace: () => WorkspaceD
         {id: 'tutorial.toggle', label: 'とびだすガイド / Pop-out guide',
             resolve: () => all('.plus-tutorial-chat header label, .tw-lesson-toggle')},
         {id: 'editor.pair', label: 'ペアプログラミング / Pair programming',
-            resolve: () => all('button.tw-pair-trigger')},
+            resolve: pair},
         {id: 'editor.account', label: 'アカウント / Accounts',
             resolve: () => all('button.tw-pair-account-trigger')},
         {id: 'editor.greenFlag', label: '緑の旗 / Green flag',

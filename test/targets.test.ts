@@ -62,6 +62,7 @@ for (const [locale, labels] of [['ja', ja], ['en', en]] as const) {
         const {resolved} = resolveAll(t, editor(labels));
         assert.equal(Object.keys(resolved).length, 55);
         for (const [id, found] of Object.entries(resolved)) assert.equal(found.length, 1, id);
+        assert.equal(resolved['editor.pair']![0], resolved['editor.panelMenu']![0], 'pairing starts from the Panels menu');
         assert.equal(resolved['editor.editMenu']![0]!.textContent, labels.edit);
         assert.equal(resolved['editor.codeMenu']![0]!.textContent, labels.code);
         assert.equal((resolved['panel.costumes']![0] as HTMLElement).dataset.section, 'costumes');
