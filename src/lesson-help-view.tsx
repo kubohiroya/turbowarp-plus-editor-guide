@@ -18,11 +18,28 @@ const styles = `
  .plus-tutorial-toolbar .tw-help-en button svg{display:none}}
 /* With the practice button, the Japanese labels miss one row by a few pixels on a 1280px screen. */
 @container (max-width:285px){.plus-tutorial-toolbar .tw-help-tools:not(.tw-help-en):has([data-guide-help=simulator]) button{padding-inline:4px}}
-/* On a 1280px screen only the icon of the references fits. Lessons mention "Explanation" by name, so its label stays.
-   With the practice button the row is too long either way. */
-@container (max-width:285px){.plus-tutorial-toolbar .tw-help-en:not(:has([data-guide-help=simulator])) [data-guide-help=references]{position:relative;min-height:28px}
- .plus-tutorial-toolbar .tw-help-en:not(:has([data-guide-help=simulator])) [data-guide-help=references] svg{display:block}
- .plus-tutorial-toolbar .tw-help-en:not(:has([data-guide-help=simulator])) [data-guide-help=references] span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+/* On a 1280px screen only the icon of the references fits. Lessons mention "Explanation" by name, so its label stays. */
+@container (max-width:285px){.plus-tutorial-toolbar .tw-help-en:not(.tw-help-long) [data-guide-help=references]{position:relative;min-height:28px}
+ .plus-tutorial-toolbar .tw-help-en:not(.tw-help-long) [data-guide-help=references] svg{display:block}
+ .plus-tutorial-toolbar .tw-help-en:not(.tw-help-long) [data-guide-help=references] span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+/* The Git course adds a practice button (tw-help-long). Its lessons mention "Practice" and "Explanation" by name,
+   so the references, which they never mention, give up their label first. The rest only gets tighter.
+   While practising the label is longer, so its arrow goes, too. */
+@container (max-width:500px){.plus-tutorial-toolbar .tw-help-long [data-guide-help=references]{position:relative;min-height:28px}
+ .plus-tutorial-toolbar .tw-help-long [data-guide-help=references] svg{display:block}
+ .plus-tutorial-toolbar .tw-help-long [data-guide-help=references] span,
+ .plus-tutorial-toolbar .tw-help-waiting [data-guide-help=simulator] span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .plus-tutorial-toolbar .tw-help-long [data-guide-help=simulator]{position:relative}}
+@container (max-width:380px){.plus-tutorial-toolbar:has(.tw-help-long)>button{min-inline-size:6.1em;padding-inline:5px}
+ .plus-tutorial-toolbar .tw-help-long button{padding-inline:4px}}
+@container (max-width:360px){.plus-tutorial-toolbar:has(.tw-help-long) label span span{display:none}}
+/* A container query cannot style the toolbar itself, so margins narrow its gaps. */
+@container (max-width:285px){.plus-tutorial-toolbar .tw-help-long{gap:3px;margin-inline-end:-2px}
+ .plus-tutorial-toolbar:has(.tw-help-long)>button{margin-inline-start:-2px}
+ .plus-tutorial-toolbar .tw-help-long button{padding-inline:2px}
+ .plus-tutorial-toolbar .tw-help-long [data-guide-help=simulator] span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .plus-tutorial-toolbar:has(.tw-help-waiting)>button{min-inline-size:5.8em;padding-inline:3px;margin-inline-start:-3px}
+ .plus-tutorial-toolbar .tw-help-waiting{gap:2px;margin-inline-end:-3px}}
 .tw-help-tools button:disabled{opacity:.55;cursor:default}
 .tw-help-tools button:focus-visible,.tw-help-panel :focus-visible{outline:3px solid #8964ef;outline-offset:2px}
 .tw-help-panel{--ink:#202e49;--muted:#475a77;--tint:#f0edff;--accent:#5b3bb4;--line:#d9dfed;--paper:white;
@@ -129,7 +146,8 @@ export function LessonHelp({lesson, ja, loading, retry, continueLesson}: Props) 
         <><h3>{label}</h3>{lines.map(text => <p key={text}>{text}</p>)}</>;
     const title = panel === 'practice' ? (ja ? '模擬練習を達成！' : 'Practice complete') :
         panel === 'notes' ? explain : references;
-    return <span ref={tools} className={'tw-help-tools' + (ja ? '' : ' tw-help-en')} data-kamishibai-keymap-ignore="">
+    return <span ref={tools} className={'tw-help-tools' + (ja ? '' : ' tw-help-en' +
+        (lesson.simulator ? ' tw-help-long' + (waiting ? ' tw-help-waiting' : '') : ''))} data-kamishibai-keymap-ignore="">
         <style>{styles}{lesson.diagrams?.length ? diagramStyles : ''}</style>
         {lesson.simulator && <button type="button" data-guide-help="simulator"
             title={(ja ? 'シミュレーターで練習する' : 'Practice in the simulator') + ' · ' + newTab}
@@ -158,7 +176,7 @@ export function LessonHelp({lesson, ja, loading, retry, continueLesson}: Props) 
                     };
                 }
                 view.open(target.href, '_blank', 'noopener,noreferrer');
-            }}>{waiting ? (ja ? '練習中 ↗' : 'Practicing ↗') : ja ? '練習 ↗' : 'Practice ↗'}</button>}
+            }}>{ja ? (waiting ? '練習中 ↗' : '練習 ↗') : <>{waiting ? 'Practicing' : 'Practice'}<span> ↗</span></>}</button>}
         <button type="button" data-guide-help="notes" aria-haspopup="dialog" onClick={open('notes')}>{icon(true)}{explain}</button>
         <button type="button" data-guide-help="references" onClick={open('references')} aria-haspopup={links.length === 1 ? undefined : 'dialog'}
             disabled={!links.length && !retry && !loading}

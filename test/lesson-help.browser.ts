@@ -203,6 +203,9 @@ test('the English help buttons share one row with the stage button in a narrow r
     const browser = await chromium.launch({headless: true});
     t.after(() => browser.close());
     const page = await browser.newPage();
+    // Practising needs an origin; its page opens in a new tab and is not part of this test.
+    await page.context().route('https://help.test/**', route => route.fulfill({contentType: 'text/html', body: ''}));
+    await page.goto('https://help.test/');
     // The toolbar and its rules follow the editor (turbowarp-plus-editor-workbench, src/editor.css).
     await page.setContent(`<!doctype html><meta charset="utf-8"><style>
         .plus-tutorial-toolbar{container-type:inline-size;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;white-space:nowrap}
@@ -211,7 +214,7 @@ test('the English help buttons share one row with the stage button in a narrow r
         label{display:inline-flex;align-items:center;gap:4px;min-height:28px;font:600 12px/1.4 sans-serif}label input{margin:0}
         @container (max-width:340px){label span span{display:none}}
         @container (max-width:290px){label span{display:none}label::after{content:"↗"}}
-        </style><div class="plus-tutorial-toolbar"><button>Stage</button><span></span><label><span>Pop-out guide</span><input type="checkbox"></label></div>`);
+        </style><div class="plus-tutorial-toolbar"><button>Stage</button><span></span><label><span><span>Pop-out </span>guide</span><input type="checkbox"></label></div>`);
     await page.addScriptTag({content: bundle.outputFiles[0]!.text});
     for (const ja of [false, true]) for (const width of [259, 288, 368, 440]) {
         await page.evaluate(({ja, width}) => {
@@ -229,15 +232,43 @@ test('the English help buttons share one row with the stage button in a narrow r
         assert.ok(explanation.width > 40 && Math.abs((await references.boundingBox())!.height - explanation.height) < 3);
     }
     for (const name of ['解説', '参考']) assert.equal(await page.getByRole('button', {name}).locator('svg').isVisible(), true);
-    // The Git course adds a practice button. Its Japanese labels fit on a 1280px screen, too.
-    for (const width of [259, 288]) {
-        await page.evaluate(width => {
+    // The Git course adds a practice button, whose label grows while practising. Everything still fits on a 1280px screen.
+    const toolbar = page.locator('.plus-tutorial-toolbar');
+    const stage = toolbar.locator('> button');
+    for (const ja of [true, false]) for (const width of [259, 288, 310, 345, 368, 425, 440, 476, 560]) {
+        const where = `${ja ? 'ja' : 'en'} with practice ${width}px`;
+        // The label of this test's checkbox is English, so the Japanese row is only right where that label is hidden.
+        if (ja && width > 288) continue;
+        await page.evaluate(({ja, width}) => {
             document.querySelector<HTMLElement>('.plus-tutorial-toolbar')!.style.width = width + 'px';
-            (window as any).show(true, 'https://help.test/history-lab.html');
-        }, width);
-        const rows = await page.locator('.plus-tutorial-toolbar').locator('button, label').evaluateAll(items =>
-            items.map(item => {const {y, height} = item.getBoundingClientRect(); return y + height / 2;}));
-        assert.equal(rows.length, 5);
-        assert.ok(Math.max(...rows) - Math.min(...rows) < 1, `ja with practice ${width}px: ${rows}`);
+            (window as any).show(ja, 'https://help.test/turbowarp-plus-guides-git/history-lab.html?' + ja + width);
+        }, {ja, width});
+        const practice = page.locator('[data-guide-help=simulator]');
+        // The Japanese row is full at 259px while practising, so whether it fits there depends on the font.
+        for (const waiting of ja ? [false] : [false, true]) {
+            if (waiting) await practice.click();
+            const label = ja ? '練習 ↗' : waiting ? 'Practicing ↗' : 'Practice ↗';
+            await page.getByRole('button', {name: label, exact: true}).waitFor();
+            const places: number[] = [];
+            for (const text of ja ? ['会話に戻る', 'ステージ'] : ['Show chat', 'Stage']) {
+                await stage.evaluate((button, text) => {button.textContent = text;}, text);
+                const rows = await toolbar.locator('button, label').evaluateAll(items =>
+                    items.map(item => {const {y, height} = item.getBoundingClientRect(); return y + height / 2;}));
+                assert.equal(rows.length, 5);
+                assert.ok(Math.max(...rows) - Math.min(...rows) < 1, `${where} ${label}: ${rows}`);
+                places.push((await stage.boundingBox())!.x);
+            }
+            assert.ok(Math.abs(places[0]! - places[1]!) < 1.5, `${where} ${label}: ${places}`);
+        }
+        // The lessons mention these two by name, so nothing hides or cuts their words.
+        if (!ja) for (const name of ['simulator', 'notes']) {
+            assert.equal(await page.locator(`[data-guide-help=${name}]`).evaluate(button => {
+                const word = document.createRange();
+                word.selectNode([...button.childNodes].find(node => node.nodeType === 3)!);
+                const inner = word.getBoundingClientRect(), outer = button.getBoundingClientRect();
+                return inner.width > 40 && inner.left >= outer.left && inner.right <= outer.right;
+            }), true, `${where} ${name}`);
+        }
+        await page.getByRole('button', {name: ja ? '参考' : 'References', exact: true}).waitFor();
     }
 });
