@@ -16,6 +16,8 @@ const styles = `
 @container (max-width:420px){.plus-tutorial-toolbar .tw-help-en{gap:4px}
  .plus-tutorial-toolbar .tw-help-en button{padding-inline:5px;font-size:11px}
  .plus-tutorial-toolbar .tw-help-en button svg{display:none}}
+/* With the practice button, the Japanese labels miss one row by a few pixels on a 1280px screen. */
+@container (max-width:285px){.plus-tutorial-toolbar .tw-help-tools:not(.tw-help-en):has([data-guide-help=simulator]) button{padding-inline:4px}}
 /* On a 1280px screen only the icon of the references fits. Lessons mention "Explanation" by name, so its label stays.
    With the practice button the row is too long either way. */
 @container (max-width:285px){.plus-tutorial-toolbar .tw-help-en:not(:has([data-guide-help=simulator])) [data-guide-help=references]{position:relative;min-height:28px}

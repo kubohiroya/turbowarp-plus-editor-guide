@@ -198,7 +198,7 @@ test('the English help buttons share one row with the stage button in a narrow r
         import ReactDOM from 'react-dom';
         import {LessonHelp} from './src/lesson-help-view';
         const lesson = {id:'test', title:'Test', summary:'', sections:[]};
-        window.show = ja => ReactDOM.render(<LessonHelp lesson={lesson} ja={ja}/>, document.querySelector('.plus-tutorial-toolbar > span'));
+        window.show = (ja, simulator) => ReactDOM.render(<LessonHelp lesson={{...lesson, simulator}} ja={ja}/>, document.querySelector('.plus-tutorial-toolbar > span'));
     `}, bundle: true, write: false, platform: 'browser', define: {'process.env.NODE_ENV': '"production"'}});
     const browser = await chromium.launch({headless: true});
     t.after(() => browser.close());
@@ -229,4 +229,15 @@ test('the English help buttons share one row with the stage button in a narrow r
         assert.ok(explanation.width > 40 && Math.abs((await references.boundingBox())!.height - explanation.height) < 3);
     }
     for (const name of ['解説', '参考']) assert.equal(await page.getByRole('button', {name}).locator('svg').isVisible(), true);
+    // The Git course adds a practice button. Its Japanese labels fit on a 1280px screen, too.
+    for (const width of [259, 288]) {
+        await page.evaluate(width => {
+            document.querySelector<HTMLElement>('.plus-tutorial-toolbar')!.style.width = width + 'px';
+            (window as any).show(true, 'https://help.test/history-lab.html');
+        }, width);
+        const rows = await page.locator('.plus-tutorial-toolbar').locator('button, label').evaluateAll(items =>
+            items.map(item => {const {y, height} = item.getBoundingClientRect(); return y + height / 2;}));
+        assert.equal(rows.length, 5);
+        assert.ok(Math.max(...rows) - Math.min(...rows) < 1, `ja with practice ${width}px: ${rows}`);
+    }
 });
