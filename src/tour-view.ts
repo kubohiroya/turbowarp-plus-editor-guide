@@ -119,12 +119,14 @@ export function createTourView(document: Document, locale: string, onClose: () =
             task.style.left = Math.max(8, Math.min(rect.left - area.left, area.width - task.offsetWidth - 8)) + 'px';
             task.style.top = (below ? rect.bottom - area.top + 52 : rect.top - area.top - task.offsetHeight - 52) + 'px';
         }
-        // Step aside when the pair would cover what it is talking about.
+        // Step aside when the pair would cover what it is talking about, or else the button that leaves a comparison.
         const free = clear() || rect;
-        if (free) {
+        const exit = host.parentElement?.querySelector('dialog.twgit-comparison button[data-twgit-action="open"]')?.getBoundingClientRect();
+        if (free || exit) {
             const width = talk.offsetWidth, top = area.top + area.height - talk.offsetHeight - 14;
-            const covers = (left: number) => free.bottom > top && free.right > left && free.left < left + width;
-            if (covers(area.left + area.width - width - 20) && !covers(area.left + 20)) talk.dataset.side = 'left';
+            const covers = (left: number, place?: DOMRect) => !!place && place.bottom > top && place.right > left && place.left < left + width;
+            const cost = (left: number) => (covers(left, free) ? 2 : 0) + (covers(left, exit) ? 1 : 0);
+            if (cost(area.left + 20) < cost(area.left + area.width - width - 20)) talk.dataset.side = 'left';
             else delete talk.dataset.side;
         }
         request = view.requestAnimationFrame(draw);
