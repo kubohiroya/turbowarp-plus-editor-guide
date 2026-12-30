@@ -51,24 +51,27 @@ export interface EditorGuideOptions {
 }
 export interface LessonHandle {controller: LessonController; close(): void}
 export interface LessonViewOptions {container?: HTMLElement; onClose?(): void; autoEnable?: boolean}
-interface Bridge {guide: Guide | null; sprites: GuideSprites | null; next: NextLessonButton | null; locale: string;
+interface Bridge {optional: boolean; guide: Guide | null; sprites: GuideSprites | null; next: NextLessonButton | null; locale: string;
     openLesson?: (lesson: GuideLesson, options?: LessonViewOptions) => LessonHandle}
 const bridges = new WeakMap<object, Bridge>();
-function bridgeFor(vm: GuideVm): Bridge | null {
+type OfferExtension = (id: string, provider: ReturnType<typeof createGuideExtensionClass>) => void;
+function bridgeFor(vm: GuideVm, offer?: OfferExtension): Bridge | null {
     const manager = vm.extensionManager;
     if (!manager?.addBuiltinExtension) return null;
     let bridge = bridges.get(vm);
     if (!bridge) {
-        bridge = {guide: null, sprites: null, next: null, locale: 'en'};
+        bridge = {optional: !!offer, guide: null, sprites: null, next: null, locale: 'en'};
         const owned = bridge;
-        manager.addBuiltinExtension(GUIDE_EXTENSION_ID, createGuideExtensionClass(() => owned.guide, () => owned.locale,
-            () => vm.runtime, () => owned.sprites, () => owned.next));
+        const extension = createGuideExtensionClass(() => owned.guide, () => owned.locale,
+            () => vm.runtime, () => owned.sprites, () => owned.next);
+        if (offer) offer(GUIDE_EXTENSION_ID, extension);
+        else manager.addBuiltinExtension(GUIDE_EXTENSION_ID, extension);
         bridges.set(vm, bridge);
     }
     return bridge;
 }
 /** Register before project loading; rendering attaches later through the workspace port. */
-export function installGuideExtension(vm: GuideVm): boolean {return Boolean(bridgeFor(vm));}
+export function installGuideExtension(vm: GuideVm, offer?: OfferExtension): boolean {return Boolean(bridgeFor(vm, offer));}
 export function openGuideLesson(vm: GuideVm, lesson: GuideLesson, options?: LessonViewOptions): LessonHandle {
     const bridge = bridges.get(vm);
     if (!bridge?.openLesson) throw new Error('Editor guide is not attached');
@@ -367,8 +370,8 @@ export function attachEditorGuide({vm, document, locale = 'en', targets, getBloc
     };
     const ready = (async () => {
         try {
-            if (!manager.isExtensionLoaded(GUIDE_EXTENSION_ID)) await manager.loadExtensionURL(GUIDE_EXTENSION_ID);
-            else await manager.refreshBlocks?.(GUIDE_EXTENSION_ID);
+            if (manager.isExtensionLoaded(GUIDE_EXTENSION_ID)) await manager.refreshBlocks?.(GUIDE_EXTENSION_ID);
+            else if (!bridge.optional) await manager.loadExtensionURL(GUIDE_EXTENSION_ID);
             if (getBlockly) {
                 const blocks = await getBlockly();
                 if (!disposed) {
