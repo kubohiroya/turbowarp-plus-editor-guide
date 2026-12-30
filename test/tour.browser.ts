@@ -318,6 +318,34 @@ for (const width of [390, 360]) test(`on a phone ${width} wide the pair stands b
     }, width);
 });
 
+test('on a phone the frame around a tall place closes above the bubble, not over its words', async t => {
+    const page = await editor(t, {viewport: {width: 390, height: 700}, hasTouch: true, isMobile: true});
+    await page.evaluate(() => {
+        document.body.insertAdjacentHTML('beforeend', `<dialog class="twgit-comparison" style="box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none">
+            <div class="twgit-block-diff-side" style="height:200px"><h4>Before</h4></div><div class="twgit-block-diff-side" style="height:360px"><h4>After</h4></div></dialog>`);
+        document.querySelector('dialog')!.showModal();
+    });
+    await play(page, 'moko @before Before\npura @after After', {mode: 'together'});
+    const next = page.getByRole('button', {name: 'Next'});
+    const state = (index: number) => page.evaluate(async chosen => {
+        for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+        const root = document.querySelector('[data-tw-guide-tour]')!.shadowRoot!, box = (element: Element) => element.getBoundingClientRect();
+        const mark = box(root.querySelector('[data-tw-guide-point]')!), place = box(document.querySelectorAll('.twgit-block-diff-side')[chosen]!);
+        return {top: mark.top, bottom: mark.bottom, left: mark.left, right: mark.right, words: box(root.querySelector('.bubble')!).top,
+            place: {top: place.top, bottom: place.bottom, left: place.left, right: place.right}};
+    }, index);
+    await next.waitFor();
+    // A place that the bubble leaves free keeps its whole frame.
+    const free = await state(0);
+    assert.ok(free.place.bottom < free.words && Math.abs(free.bottom - free.place.bottom - 5) < 1, JSON.stringify(free));
+    await next.click();
+    await page.getByText('After', {exact: true}).last().waitFor();
+    const covered = await state(1);
+    assert.ok(covered.place.bottom > covered.words, JSON.stringify(covered));
+    assert.ok(covered.bottom < covered.words && covered.bottom > covered.words - 20, JSON.stringify(covered));
+    assert.ok(covered.top < covered.place.top && covered.left < covered.place.left && covered.right > covered.place.right, JSON.stringify(covered));
+});
+
 /** A block whose menu also holds items that a tour must not touch, as the editor's menu does. */
 const withMenu = (page: Awaited<ReturnType<typeof editor>>, items: string) => page.evaluate(html => {
     const pane = document.querySelector('main')!, block = '<svg width="300" height="200"><g data-id="send"><path class="blocklyPath" d="M20 20h90v30h-90Z"/></g></svg>';
