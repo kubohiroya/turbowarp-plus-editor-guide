@@ -11,15 +11,15 @@ const style = `:host{all:initial;display:block;position:fixed;left:0;top:0;width
 .view{position:fixed;pointer-events:none;overflow:hidden;font-family:system-ui,"Noto Sans JP",sans-serif;color:#17324d}
 [hidden]{display:none!important}
 .talk{position:absolute;bottom:14px;right:20px;width:min(430px,calc(100% - 24px))}.talk[data-side=left]{right:auto;left:20px}
-.actors{display:flex;justify-content:flex-end;gap:6px;height:112px}
-.actor{width:118px;height:112px;object-fit:contain;object-position:bottom;opacity:.55;transform:scale(.86);transform-origin:bottom;
+.actors{box-sizing:border-box;display:flex;justify-content:flex-end;gap:6px;height:112px}
+.actor{min-width:0;width:118px;height:112px;object-fit:contain;object-position:bottom;opacity:.55;transform:scale(.86);transform-origin:bottom;
 font-weight:700;display:flex;align-items:end;justify-content:center;transition:transform .2s,opacity .2s}
 .actor.on{opacity:1;transform:none}
 .bubble{position:relative;box-sizing:border-box;margin-bottom:14px;padding:14px 18px;border:3px solid;border-radius:16px;
 font-size:22px;font-weight:700;line-height:1.5;overflow-wrap:anywhere;box-shadow:0 5px 18px #0003}
 .bubble[data-actor=pura]{background:#e3f1ff;border-color:#5b9fe0}.bubble[data-actor=moko]{background:#e2f6e4;border-color:#58b368}
-.bubble::after{content:"";position:absolute;bottom:-13px;right:52px;width:18px;height:18px;background:inherit;border:solid;border-color:inherit;
-border-width:0 3px 3px 0;transform:rotate(45deg)}.bubble[data-actor=pura]::after{right:174px}
+.bubble::after{content:"";position:absolute;bottom:-13px;right:var(--tail);width:18px;height:18px;background:inherit;border:solid;border-color:inherit;
+border-width:0 3px 3px 0;transform:rotate(45deg)}
 .warn{box-sizing:border-box;margin-bottom:14px;padding:12px 16px;border:3px solid #b3142b;border-radius:12px;background:#fff;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
 .warn b{color:#b3142b}.warn p{margin:4px 0 0}.warn[data-short]{width:fit-content;margin-bottom:8px;padding:2px 10px;font-size:13px}
 .rest{visibility:hidden}.said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -29,7 +29,7 @@ border-width:0 3px 3px 0;transform:rotate(45deg)}.bubble[data-actor=pura]::after
 button{pointer-events:auto;font:700 15px system-ui,sans-serif;min-height:38px;padding:6px 14px;border-radius:10px;border:2px solid #17324d;background:#fff;color:#17324d;cursor:pointer}
 button.primary{background:#17324d;color:#fff}button:focus-visible{outline:3px solid #ffb300;outline-offset:2px}
 @media (max-width:600px),(max-height:480px){.talk{right:12px;bottom:8px}.talk[data-side=left]{left:12px}.bubble{font-size:17px;padding:10px 14px}.actors{height:76px}.actor{width:80px;height:76px}
-.bubble::after{right:34px}.bubble[data-actor=pura]::after{right:118px}.bar{max-width:calc(100% - 172px)}button{font-size:13px;padding:4px 10px}}
+.bar{max-width:calc(100% - 172px)}button{font-size:13px;padding:4px 10px}}
 @media (prefers-reduced-motion:reduce){.actor,.cursor{transition:none}}`;
 
 /** Draws over the editor. Only its own buttons take clicks, and nothing is added to the project. */
@@ -129,6 +129,13 @@ export function createTourView(document: Document, locale: string, onClose: () =
             if (cost(area.left + 20) < cost(area.left + area.width - width - 20)) talk.dataset.side = 'left';
             else delete talk.dataset.side;
         }
+        // On a phone the talk fills the width, so both sides cover the button. Then the pair stands between it and the tour's own.
+        const right = area.left + talk.offsetLeft + talk.offsetWidth, floor = area.top + talk.offsetTop + stand.offsetTop;
+        const aside = exit && exit.bottom > floor && exit.top < floor + stand.offsetHeight && exit.left < right &&
+            exit.left + exit.right > 2 * right - talk.offsetWidth;
+        stand.style.padding = aside ? `0 ${right - exit.left + 14}px 0 ${bar.offsetWidth + 6}px` : '';
+        const speaker = actors[bubble.dataset.actor === 'pura' ? 'pura' : 'moko'];
+        bubble.style.setProperty('--tail', talk.offsetWidth - speaker.offsetLeft - speaker.offsetWidth / 2 - 12 + 'px');
         request = view.requestAnimationFrame(draw);
     };
     draw();

@@ -280,6 +280,44 @@ test('the pair leaves the button of a comparison free, but first of all what it 
     assert.equal(await overlaps(exit), true);
 });
 
+for (const width of [390, 360]) test(`on a phone ${width} wide the pair stands between the button of a comparison and its own`, async t => {
+    const page = await editor(t, {viewport: {width, height: 700}, hasTouch: true, isMobile: true});
+    await page.evaluate(() => {
+        document.body.insertAdjacentHTML('beforeend', `<dialog class="twgit-comparison" style="box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none">
+            <div class="twgit-block-diff-side" style="height:200px"><h4>Before</h4></div><div class="twgit-block-diff-side" style="height:200px"><h4>After</h4></div>
+            <button data-twgit-action="open" style="position:absolute;right:16px;bottom:16px;width:104px;height:48px">View Project</button></dialog>`);
+        document.querySelector('dialog')!.showModal();
+    });
+    await play(page, 'moko @before Before\npura @after After\nclick project\npura Done', {mode: 'together'});
+    const next = page.getByRole('button', {name: 'Next'});
+    for (const speaker of ['moko', 'pura']) {
+        await page.waitForFunction(actor => (document.querySelector('[data-tw-guide-tour]')!.shadowRoot!.querySelector('.bubble') as HTMLElement).dataset.actor === actor, speaker);
+        // The line before a click goes on by itself.
+        if (speaker === 'moko') await next.waitFor();
+        const state = await page.evaluate(async () => {
+            // The tail follows in the next frame.
+            for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+            const root = document.querySelector('[data-tw-guide-tour]')!.shadowRoot!, box = (element: Element) => element.getBoundingClientRect();
+            const bubble = root.querySelector('.bubble')!, on = box(root.querySelector('.actor.on')!), tail = getComputedStyle(bubble, '::after');
+            const actors = [...root.querySelectorAll('.actor')].map(box);
+            return {left: Math.min(...actors.map(actor => actor.left)), right: Math.max(...actors.map(actor => actor.right)), width: on.width,
+                own: box(root.querySelector('.bar')!).right, exit: box(document.querySelector('dialog button[data-twgit-action="open"]')!).left,
+                tail: box(bubble).right - 3 - parseFloat(tail.right) - parseFloat(tail.width) / 2, centre: on.left + on.width / 2};
+        });
+        assert.ok(state.left >= state.own && state.right <= state.exit && state.width >= 48, JSON.stringify(state));
+        // The bubble still points at the one who speaks.
+        assert.ok(Math.abs(state.tail - state.centre) < 4, JSON.stringify(state));
+        if (speaker === 'moko') await next.click();
+    }
+    await page.getByRole('button', {name: 'View Project'}).click();
+    await page.evaluate(() => document.querySelector('dialog')!.remove());
+    // Out of the comparison the pair is back at the edge and in its size.
+    await page.waitForFunction(edge => {
+        const last = document.querySelector('[data-tw-guide-tour]')?.shadowRoot!.querySelector('.actors')!.lastElementChild as HTMLElement | undefined;
+        return !!last && last.offsetWidth === 80 && last.getBoundingClientRect().right > edge - 20;
+    }, width);
+});
+
 /** A block whose menu also holds items that a tour must not touch, as the editor's menu does. */
 const withMenu = (page: Awaited<ReturnType<typeof editor>>, items: string) => page.evaluate(html => {
     const pane = document.querySelector('main')!, block = '<svg width="300" height="200"><g data-id="send"><path class="blocklyPath" d="M20 20h90v30h-90Z"/></g></svg>';
