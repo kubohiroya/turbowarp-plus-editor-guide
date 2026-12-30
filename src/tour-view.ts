@@ -114,8 +114,13 @@ export function createTourView(document: Document, locale: string, onClose: () =
         const rect = bounds();
         marker.hidden = !rect;
         if (rect) {
-            const below = area.top + area.height - rect.bottom >= rect.top - area.top;
-            pointer.draw(rect, below);
+            // Where the bubble covers the lower part of the place, as on a phone, the frame closes above it and not over the words.
+            const words = (warning.hidden ? bubble : warning).getBoundingClientRect(), floor = words.top - 14;
+            const cut = words.width > 0 && floor < rect.bottom && floor - rect.top >= 40 &&
+                Math.min(rect.right, words.right) - Math.max(rect.left, words.left) > rect.width / 2;
+            const shown = cut ? new view.DOMRect(rect.left, rect.top, rect.width, floor - rect.top) : rect;
+            const below = !cut && area.top + area.height - rect.bottom >= rect.top - area.top;
+            pointer.draw(shown, below);
             task.style.left = Math.max(8, Math.min(rect.left - area.left, area.width - task.offsetWidth - 8)) + 'px';
             task.style.top = (below ? rect.bottom - area.top + 52 : rect.top - area.top - task.offsetHeight - 52) + 'px';
         }
