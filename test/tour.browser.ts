@@ -254,6 +254,32 @@ pura @Star/star-score Back in the project`, {mode: 'together'});
     assert.equal(await page.locator('[data-tw-guide-tour]').count(), 0);
 });
 
+test('the pair leaves the button of a comparison free, but first of all what it talks about', async t => {
+    const page = await editor(t);
+    await page.evaluate(() => {
+        const side = (name: string, left: number) => `<div class="twgit-block-diff-side" style="position:absolute;left:${left}px;top:20px;width:400px;height:200px"><h4>${name}</h4></div>`;
+        document.body.insertAdjacentHTML('beforeend', `<dialog class="twgit-comparison" style="box-sizing:border-box;width:1060px;height:660px;max-width:none;max-height:none">
+            ${side('Before', 20)}${side('After', 600)}<button data-twgit-action="open" style="position:absolute;right:30px;bottom:20px">View Project</button></dialog>`);
+        document.querySelector('dialog')!.showModal();
+    });
+    const overlaps = (selector: string) => page.evaluate(chosen => {
+        const box = (element: Element) => element.getBoundingClientRect(), place = box(document.querySelector(chosen)!);
+        const talk = box(document.querySelector('[data-tw-guide-tour]')!.shadowRoot!.querySelector('.talk')!);
+        return talk.left < place.right && talk.right > place.left && talk.top < place.bottom && talk.bottom > place.top;
+    }, selector);
+    const next = page.getByRole('button', {name: 'Next'}), exit = 'dialog button[data-twgit-action="open"]';
+    await play(page, 'pura @after After\npura @before Before\nclick project', {mode: 'together'});
+    await next.waitFor();
+    assert.equal(await overlaps(exit), false);
+    await next.click();
+    await page.getByText('Before', {exact: true}).last().waitFor();
+    // The place being talked about now reaches the lower left corner, so the pair has only the right one.
+    await page.locator('.twgit-block-diff-side').first().evaluate(place => {place.style.height = '600px';});
+    await page.waitForFunction(() => !(document.querySelector('[data-tw-guide-tour]')!.shadowRoot!.querySelector('.talk') as HTMLElement).dataset.side);
+    assert.equal(await overlaps('.twgit-block-diff-side'), false);
+    assert.equal(await overlaps(exit), true);
+});
+
 /** A block whose menu also holds items that a tour must not touch, as the editor's menu does. */
 const withMenu = (page: Awaited<ReturnType<typeof editor>>, items: string) => page.evaluate(html => {
     const pane = document.querySelector('main')!, block = '<svg width="300" height="200"><g data-id="send"><path class="blocklyPath" d="M20 20h90v30h-90Z"/></g></svg>';
