@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {lessonNotes, lessonReferences, tutorialManifest} from '../src/lesson-help.ts';
 import type {LessonStep} from '../src/lesson.ts';
@@ -48,4 +49,12 @@ test('the tutorial identifier selects a known course and can never supply a host
         'editor-chapter_01', 'intro-chapter_01', 'vibe-', 'vibe-../intro', 'vibe-%2f', 'vibe-intro?x', 'vibe-coding']) {
         assert.equal(tutorialManifest(id), undefined);
     }
+});
+
+// The buttons share the page with the editor. A button styled after `:has([...])` makes the browser check every block of
+// a large project each time anything is added anywhere.
+test('the help buttons are styled by classes of their row', async () => {
+    const source = await readFile(new URL('../src/lesson-help-view.tsx', import.meta.url), 'utf8');
+    assert.match(source, /tw-help-practice/);
+    for (const [, argument] of source.matchAll(/^[^/\n]*:has\(([^)]*)\)/gm)) assert.match(argument!, /^\.[\w-]+$/);
 });
