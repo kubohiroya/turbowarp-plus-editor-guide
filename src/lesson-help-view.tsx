@@ -4,20 +4,22 @@ import {createPortal} from 'react-dom';
 import {diagramStyles, LessonDiagrams} from './lesson-diagrams.js';
 import {lessonNotes, lessonReferences, type HelpContent} from './lesson-help.js';
 
+// The rules name what the row holds by a class of the row. A `:has()` with an attribute, followed by a descendant, would
+// make the browser check every block of the editor whenever anything is added.
 const styles = `
 .tw-help-tools{display:inline-flex;align-items:center;gap:6px;flex:none;pointer-events:auto}
 .tw-help-tools button{display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
-.tw-help-tools:has([data-guide-help=simulator]){gap:4px}
-.tw-help-tools:has([data-guide-help=simulator]) button{padding-inline:7px}
+.tw-help-tools.tw-help-practice{gap:4px}
+.tw-help-tools.tw-help-practice button{padding-inline:7px}
 .tw-help-tools button[data-guide-help=simulator]{background:#07695e;color:white;border-color:#49c6b3}
 .tw-help-tools button[data-guide-help=simulator]:hover{background:#064f49;color:white}
-@container (max-width:420px){.tw-help-tools:has([data-guide-help=simulator]) button svg{display:none}}
+@container (max-width:420px){.tw-help-tools.tw-help-practice button svg{display:none}}
 /* The English labels are longer. Keep them on one row with the editor's stage button and the green flag. */
 @container (max-width:420px){.plus-tutorial-toolbar .tw-help-en{gap:4px}
  .plus-tutorial-toolbar .tw-help-en button{padding-inline:5px;font-size:11px}
  .plus-tutorial-toolbar .tw-help-en button svg{display:none}}
 /* With the practice button, the Japanese labels miss one row by a few pixels on a 1280px screen. */
-@container (max-width:285px){.plus-tutorial-toolbar .tw-help-tools:not(.tw-help-en):has([data-guide-help=simulator]) button{padding-inline:4px}}
+@container (max-width:285px){.plus-tutorial-toolbar .tw-help-tools:not(.tw-help-en).tw-help-practice button{padding-inline:4px}}
 /* On a 1280px screen only the icon of the references fits. Lessons mention "Explanation" by name, so its label stays. */
 @container (max-width:285px){.plus-tutorial-toolbar .tw-help-en:not(.tw-help-long) [data-guide-help=references]{position:relative;min-height:28px}
  .plus-tutorial-toolbar .tw-help-en:not(.tw-help-long) [data-guide-help=references] svg{display:block}
@@ -146,7 +148,7 @@ export function LessonHelp({lesson, ja, loading, retry, continueLesson}: Props) 
         <><h3>{label}</h3>{lines.map(text => <p key={text}>{text}</p>)}</>;
     const title = panel === 'practice' ? (ja ? '模擬練習を達成！' : 'Practice complete') :
         panel === 'notes' ? explain : references;
-    return <span ref={tools} className={'tw-help-tools' + (ja ? '' : ' tw-help-en' +
+    return <span ref={tools} className={'tw-help-tools' + (lesson.simulator ? ' tw-help-practice' : '') + (ja ? '' : ' tw-help-en' +
         (lesson.simulator ? ' tw-help-long' + (waiting ? ' tw-help-waiting' : '') : ''))} data-kamishibai-keymap-ignore="">
         <style>{styles}{lesson.diagrams?.length ? diagramStyles : ''}</style>
         {lesson.simulator && <button type="button" data-guide-help="simulator"
