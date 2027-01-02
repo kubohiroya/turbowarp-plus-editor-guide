@@ -194,7 +194,19 @@ Conversation lessons (`twPlusLesson`) open at their first utterance. They do not
 
 ## In-project stage guides (in development)
 
-The [stage guide API](https://github.com/kubohiroya/turbowarp-plus-packages/issues/439) owns one presentation per VM. Pass the instance to the first `installGuideExtension(vm, offer, guide)` call in Plus Editor. In a standalone player, register only the class returned by `createStageGuideExtension(guide, locale)` under the existing ID `kubohiroyaeditorguide`. Product wiring and public block registration are pending.
+The [stage guide API](https://github.com/kubohiroya/turbowarp-plus-packages/issues/439) owns one presentation per VM. Use the Workbench viewport before loading the project in Plus Editor.
+
+```ts
+import {createStageGuideHost} from '@kubohiroya/turbowarp-plus-editor-guide/stage';
+import {installGuideExtension} from '@kubohiroya/turbowarp-plus-editor-guide/host';
+
+const guide = createStageGuideHost(vm, stage.layout);
+installGuideExtension(vm, offer, guide);
+```
+
+To keep legacy blocks in a player, pass the guide as the sixth argument to `createGuideExtensionClass`. For a player with only stage commands, use `createStageGuideExtension(guide, locale)`. Register only one class under the existing ID `kubohiroyaeditorguide`.
+
+Tap the stage or press Enter to continue. To select a sprite, tap it where it is frontmost. Text fields keep Enter. Conditions and end notifications use Named Functions and Events for the sprite or clone running the guide. A new binding replaces that caller's previous one. Custom hosts can supply their own ports.
 
 ```ts
 import {StageGuide, cloneReferences} from '@kubohiroya/turbowarp-plus-editor-guide/stage';
