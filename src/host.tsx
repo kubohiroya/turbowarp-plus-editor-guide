@@ -3,6 +3,7 @@ import React, {useLayoutEffect, useState} from 'react';
 import ReactDOM from 'react-dom';
 import {Joyride, type EventData} from 'react-joyride';
 import {Guide, type GuideTarget} from './core.js';
+import type {StageGuide} from './stage-guide.js';
 import {createGuideExtensionClass, GUIDE_EXTENSION_ID} from './extension.js';
 import {GuideSprites, type SpriteRuntimePort} from './sprites.js';
 import {NextLessonButton} from './next.js';
@@ -55,7 +56,7 @@ interface Bridge {optional: boolean; guide: Guide | null; sprites: GuideSprites 
     openLesson?: (lesson: GuideLesson, options?: LessonViewOptions) => LessonHandle}
 const bridges = new WeakMap<object, Bridge>();
 type OfferExtension = (id: string, provider: ReturnType<typeof createGuideExtensionClass>) => void;
-function bridgeFor(vm: GuideVm, offer?: OfferExtension): Bridge | null {
+function bridgeFor(vm: GuideVm, offer?: OfferExtension, stage?: StageGuide): Bridge | null {
     const manager = vm.extensionManager;
     if (!manager?.addBuiltinExtension) return null;
     let bridge = bridges.get(vm);
@@ -63,7 +64,7 @@ function bridgeFor(vm: GuideVm, offer?: OfferExtension): Bridge | null {
         bridge = {optional: !!offer, guide: null, sprites: null, next: null, locale: 'en'};
         const owned = bridge;
         const extension = createGuideExtensionClass(() => owned.guide, () => owned.locale,
-            () => vm.runtime, () => owned.sprites, () => owned.next);
+            () => vm.runtime, () => owned.sprites, () => owned.next, stage);
         if (offer) offer(GUIDE_EXTENSION_ID, extension);
         else manager.addBuiltinExtension(GUIDE_EXTENSION_ID, extension);
         bridges.set(vm, bridge);
@@ -71,7 +72,7 @@ function bridgeFor(vm: GuideVm, offer?: OfferExtension): Bridge | null {
     return bridge;
 }
 /** Register before project loading; rendering attaches later through the workspace port. */
-export function installGuideExtension(vm: GuideVm, offer?: OfferExtension): boolean {return Boolean(bridgeFor(vm, offer));}
+export function installGuideExtension(vm: GuideVm, offer?: OfferExtension, stage?: StageGuide): boolean {return Boolean(bridgeFor(vm, offer, stage));}
 export function openGuideLesson(vm: GuideVm, lesson: GuideLesson, options?: LessonViewOptions): LessonHandle {
     const bridge = bridges.get(vm);
     if (!bridge?.openLesson) throw new Error('Editor guide is not attached');

@@ -191,3 +191,25 @@ The initial integration verification was based on Editor main `61c2388b0a8fd4e4a
 The next-lesson link adds `autoplay=1` when the current URL has no explicit autoplay setting. An explicit setting such as `autoplay=0` is preserved, together with `screen=editor`, `screen=player` or `screen=fullscreen`, the language and enabled features. Workbench starts the project once after successful loading and view preparation.
 
 Conversation lessons (`twPlusLesson`) open at their first utterance. They do not advance past required actions automatically, and toggling the pop-out guide does not run the current project's green flag.
+
+## In-project stage guides (in development)
+
+The [stage guide API](https://github.com/kubohiroya/turbowarp-plus-packages/issues/439) owns one presentation per VM. Pass the instance to the first `installGuideExtension(vm, offer, guide)` call in Plus Editor. In a standalone player, register only the class returned by `createStageGuideExtension(guide, locale)` under the existing ID `kubohiroyaeditorguide`. Product wiring and public block registration are pending.
+
+```ts
+import {StageGuide, cloneReferences} from '@kubohiroya/turbowarp-plus-editor-guide/stage';
+
+const refs = cloneReferences(clones);
+for (const target of runtime.targets) refs.add(target);
+const guide = new StageGuide({...ports, runtime, clone: refs.resolve});
+const shown = await guide.show({
+    speakerId, anchor: {kind: 'clone', ref}, text: 'Pick up the key', gap: 12
+});
+if (shown.ok) await guide.wait(shown.value, 'select', signal);
+```
+
+- Call `refs.add` after insertion, `refs.remove` on removal and `refs.clear` on stop or reload. Index surviving clones again on restart. Reusing a key never transfers the old guide. Points and original sprites work without Clones.
+- Supply the visible rectangle and chat exclusions in stage coordinates through `visible` and `occupied`. Pass `createStageView` a positioned layer covering that rectangle and costume pixels obtained without changing visibility. Return fresh ImageData for a changed costume. A custom `bubble` can supply the speech element.
+- `listen` returns a cleanup callback and reports only a new confirmed action or the topmost target selected when the guide owns input. `evaluate` invokes a condition available to the caller. The `events` port binds and emits end notifications, with admission counts in `lastDelivery`. To roll back, call `guide.dispose()` and restore the previous registration.
+
+To test stale references with the VM, set `E2E_GUI_ROOT` and `CLONES_DIR` to absolute paths of the pinned GUI and extracted Clones package and run `node --test test/stage-clones.integration.ts`.

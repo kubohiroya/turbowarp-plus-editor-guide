@@ -35,6 +35,11 @@
       "types": "./dist/extension.d.ts",
       "import": "./dist/extension.mjs",
       "require": "./dist/cjs/extension.js"
+    },
+    "./stage": {
+      "types": "./dist/stage.d.ts",
+      "import": "./dist/stage.mjs",
+      "require": "./dist/cjs/stage.js"
     }
   },
   "scripts": {

@@ -3,7 +3,7 @@ import {mkdir, readFile, writeFile, rm} from 'node:fs/promises';
 await rm('dist', {recursive: true, force: true});
 await mkdir('dist', {recursive: true});
 for (const format of ['esm', 'cjs']) {
-    await build({entryPoints: ['src/index.ts', 'src/host.tsx', 'src/extension.ts'], outdir: format === 'cjs' ? 'dist/cjs' : 'dist', bundle: true,
+    await build({entryPoints: ['src/index.ts', 'src/host.tsx', 'src/extension.ts', 'src/stage.ts'], outdir: format === 'cjs' ? 'dist/cjs' : 'dist', bundle: true,
         platform: 'browser', format, target: 'es2017', external: ['react', 'react-dom'],
         // UMD dependencies are already bundled; consumer webpack must not reinterpret their AMD branches.
         define: {define: 'undefined'},
