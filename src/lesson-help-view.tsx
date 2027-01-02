@@ -18,6 +18,8 @@ const styles = `
 @container (max-width:420px){.plus-tutorial-toolbar .tw-help-en{gap:4px}
  .plus-tutorial-toolbar .tw-help-en button{padding-inline:5px;font-size:11px}
  .plus-tutorial-toolbar .tw-help-en button svg{display:none}}
+/* Leave room for the stage button with wider Japanese fallback fonts. */
+@container (max-width:285px){.plus-tutorial-toolbar .tw-help-tools:not(.tw-help-en):not(.tw-help-practice) button{padding-inline:5px}}
 /* With the practice button, the Japanese labels miss one row by a few pixels on a 1280px screen. */
 @container (max-width:285px){.plus-tutorial-toolbar .tw-help-tools:not(.tw-help-en).tw-help-practice button{padding-inline:4px}}
 /* On a 1280px screen only the icon of the references fits. Lessons mention "Explanation" by name, so its label stays. */
