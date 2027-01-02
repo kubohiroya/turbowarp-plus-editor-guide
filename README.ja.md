@@ -242,3 +242,25 @@ SB3 教材では Workbench から `TW_PLUS_TUTORIAL_HELP` で受け取った単�
 「次の教材へ」は `autoplay=1` を付けて次のSB3を開きます。現在のURLに `autoplay=0` などの明示指定があればその指定を保ちます。`screen=editor` / `player` / `fullscreen` の画面指定と言語・既存機能指定も引き継ぎます。実際の読み込み完了と1回だけの自動再生はWorkbenchが担当します。
 
 トーク講座（`twPlusLesson`）は開くと最初の会話を表示します。会話の先送りや実操作の自動完了は行いません。「とびだすガイド」のオン・オフだけで、編集中の作品の緑の旗を実行することもありません。
+
+## 作品内のステージ案内（開発中）
+
+[共通仕様 #439](https://github.com/kubohiroya/turbowarp-plus-packages/issues/439) の `./stage` は、VM ごとに1つの表示と入力待ちを管理します。Plus Editor では初回の `installGuideExtension(vm, offer, guide)` に渡します。配布プレーヤーでは `createStageGuideExtension(guide, locale)` の返すクラスだけを既存 ID `kubohiroyaeditorguide` で登録します。両方を同じ VM に登録しないでください。製品への接続とブロックの正式公開は今後の作業です。
+
+```ts
+import {StageGuide, cloneReferences} from '@kubohiroya/turbowarp-plus-editor-guide/stage';
+
+const refs = cloneReferences(clones);
+for (const target of runtime.targets) refs.add(target);
+const guide = new StageGuide({...ports, runtime, clone: refs.resolve});
+const shown = await guide.show({
+    speakerId, anchor: {kind: 'clone', ref}, text: '鍵を拾ってみよう', gap: 12
+});
+if (shown.ok) await guide.wait(shown.value, 'select', signal);
+```
+
+- ホストは対象の追加後に `refs.add`、削除時に `refs.remove`、停止・再読込時に `refs.clear` を呼びます。再開時は現存する個体を再登録します。同じキーを再利用しても古い参照は失効します。座標・原本には Clones が不要です。
+- `visible` と `occupied` はステージ座標で可視矩形と会話欄を返します。`createStageView` は可視矩形に一致するレイヤーと、表示状態を変更せずに取得した衣装画像を受け取ります。衣装変更時は新しい ImageData を渡します。吹き出しを差し替える場合は `bubble` で要素を生成します。
+- `listen` は入力権を得た次の確定操作または最前面の対象選択だけを通知し、解除関数を返します。`evaluate` は呼出元が利用できる条件関数を評価します。終了通知は `events` の bind と tryEmit を使い、未配信数は `lastDelivery` に残ります。切り戻しでは `guide.dispose()` を呼び、従来の登録に戻します。
+
+実 VM の参照失効試験は、固定 GUI と展開した Clones パッケージの絶対パスを `E2E_GUI_ROOT` と `CLONES_DIR` に設定し、`node --test test/stage-clones.integration.ts` を実行します。
