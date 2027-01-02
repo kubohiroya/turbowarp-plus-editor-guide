@@ -60,11 +60,13 @@ export class StageCommands {
         const {target, thread} = u;
         const stage = this.stage;
         if (!stage) return;
+        if (anchor.kind === 'sprite') anchor = {...anchor, targetId: stage.spriteId(anchor.targetId)};
         const shown = stage.open({speakerId: target.id, anchor, side: (args.SIDE ?? 'auto') as Side | 'auto',
             text: String(args.MESSAGE ?? '')});
         if (!shown.ok || !wait) return this.stageRemember(thread, shown, 'shown');
         const signal = new AbortController().signal;
-        const result = await (wait === 'condition' ? stage.waitUntil(shown.value, String(args.FUNCTION), signal, thread) :
+        const predicate = typeof args.FUNCTION === 'object' ? JSON.stringify(args.FUNCTION) : String(args.FUNCTION);
+        const result = await (wait === 'condition' ? stage.waitUntil(shown.value, predicate, signal, thread) :
             stage.wait(shown.value, wait, signal, thread));
         if (!result.ok) stage.hide(shown.value);
         this.stageRemember(thread, result, result.ok ? result.value : '');
@@ -83,7 +85,7 @@ export class StageCommands {
     stageFollow(a: Args, u: Tool) {this.stagePatch(u, {follow: a.FOLLOW === 'on'});}
     stageText(a: Args, u: Tool) {this.stagePatch(u, {text: String(a.MESSAGE ?? '')});}
     stageHide(_: Args, u: Tool) {this.stage?.hide(this.stage.owned(u.target.id) ?? '');}
-    stageEndEvent(a: Args, u: Tool) {this.stageRemember(u.thread, this.stage?.bindEnd(String(a.EVENT)), 'bound');}
+    stageEndEvent(a: Args, u: Tool) {this.stageRemember(u.thread, this.stage?.bindEnd(String(a.EVENT), u.target), 'bound');}
     stageVisible(_: Args, u: Tool) {return !!this.stage?.owned(u.target.id);}
     stageSide(_: Args, u: Tool) {
         const current = this.stage?.current(this.stage.owned(u.target.id) ?? '');

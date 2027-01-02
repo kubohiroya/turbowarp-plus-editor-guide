@@ -48,3 +48,111 @@ test('a separate costume follows the key, keeps speech out of the chat and leave
     });
     assert.deepEqual(result, ['left', 'right', 45, 'BUTTON', 'selected', 0]);
 });
+
+test('the stage host uses the live viewport, current caller, clone identity and renderer picking', async t => {
+    const bundle = await build({entryPoints: ['src/stage.ts'], format: 'iife', globalName: 'api', bundle: true, write: false});
+    const browser = await chromium.launch({headless: true});
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.setContent('<main style="position:relative"><canvas width="480" height="360"></canvas></main>');
+    await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    const result = await page.evaluate(async () => {
+        const {createStageGuideHost, createStageGuideExtension} = (window as any).api;
+        const canvas = document.querySelector('canvas')!;
+        const listeners = new Map<string, Set<Function>>();
+        const emit = (name: string, target?: object) => listeners.get(name)?.forEach(fn => fn(target));
+        const calls: string[] = [];
+        const getBounds = () => ({left: -10, right: 10, bottom: -10, top: 10});
+        let drawable = false;
+        const me = {id: 'guide', isOriginal: true, drawableID: 1, getBounds, currentCostume: 0, visible: false};
+        const key = {id: 'key', getName: () => '鍵', isOriginal: true, drawableID: 2, getBounds, currentCostume: 0};
+        const targets = [me, key];
+        const runtime = {
+            targets, stageWidth: 480, stageHeight: 360,
+            on(name: string, fn: Function) {
+                if (!listeners.has(name)) listeners.set(name, new Set());
+                listeners.get(name)!.add(fn);
+            },
+            off(name: string, fn: Function) {listeners.get(name)?.delete(fn);},
+            getTargetById: (id: string) => targets.find(t => t.id === id),
+            getSpriteTargetByName: (value: string) => value === '鍵' ? key : undefined,
+            getTargetByDrawableId: (id: number) => targets.find(t => t.drawableID === id),
+            renderer: {
+                canvas, addOverlay: (node: HTMLElement) => canvas.parentNode!.appendChild(node),
+                removeOverlay: (node: HTMLElement) => node.remove(),
+                updateDrawableVisible(_: number, value: boolean) {drawable = value;},
+                extractDrawableScreenSpace(id: number) {
+                    if (!drawable || me.visible) throw new Error('Hidden costume unavailable');
+                    calls.push('image:' + id);
+                    return {imageData: new ImageData(20, 20)};
+                },
+                pick(x: number, y: number) {return x === 240 && y === 180 ? 2 : 1;}
+            },
+            [Symbol.for('@kubohiroya/turbowarp-events/events/v1')]: {
+                forTarget: (t: typeof me) => ({
+                    bind: () => ({ok: true, value: () => calls.push('release:' + t.id)}),
+                    tryEmit(_: object, data: {reason: string}) {
+                        calls.push(t.id + ':' + data.reason);
+                        return {accepted: 1, full: 0, unavailable: 0};
+                    }
+                })
+            },
+            [Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1')]: {
+                async callResult(name: string, _: unknown[], id: string) {
+                    calls.push(id + ':' + name);
+                    return {ok: true, value: true};
+                }
+            },
+            [Symbol.for('@kubohiroya/turbowarp-actors/actors/v1')]: {
+                forTarget: (t: typeof me) => ({self: () => t.id, valid: () => targets.includes(t)})
+            }
+        };
+        const layout = {rect: () => ({ok: true, value: {left: -200, right: 180, top: 160, bottom: -145}})};
+        const guide = createStageGuideHost({runtime}, layout);
+        const extension = new (createStageGuideExtension(guide))();
+        const util = {thread: {}, target: me};
+        extension.stageEndEvent({EVENT: 'done'}, util);
+        const name = extension.stageTargets()[1].value;
+        const first = extension.stageWait({SUBJECT: name, UNTIL: 'select', MESSAGE: '鍵'}, util);
+        const layer = document.querySelector<HTMLElement>('[data-stage-guide]')!.parentElement!;
+        emit('AFTER_EXECUTE');
+        me.currentCostume++;
+        emit('AFTER_EXECUTE');
+        canvas.dispatchEvent(new PointerEvent('pointerdown', {clientX: 10, clientY: 5}));
+        const before = extension.stageVisible({}, util);
+        canvas.dispatchEvent(new PointerEvent('pointerdown', {clientX: 248, clientY: 188}));
+        await first;
+        const selected = extension.stageResult({}, util);
+        const second = extension.stageCondition({SUBJECT: 'key', FUNCTION: 'ready', MESSAGE: '待機'}, util);
+        emit('AFTER_EXECUTE');
+        await second;
+        const checked = extension.stageResult({}, util);
+        const next = extension.stageWait({SUBJECT: 'key', UNTIL: 'continue', MESSAGE: '次へ'}, util);
+        const input = document.createElement('input');
+        document.body.appendChild(input);
+        const enter = () => new KeyboardEvent('keydown', {code: 'Enter', bubbles: true, cancelable: true});
+        input.dispatchEvent(enter());
+        const retained = extension.stageVisible({}, util);
+        let leaked = false;
+        document.addEventListener('keydown', () => {leaked = true;}, true);
+        canvas.dispatchEvent(enter());
+        await next;
+        const confirmed = extension.stageResult({}, util);
+        await extension.stageClone({REF: 'copy'}, util);
+        const missing = extension.stageResult({}, util);
+        const copy = {...key, id: 'copy', isOriginal: false};
+        emit('targetWasCreated', copy);
+        targets.push(copy);
+        await extension.stageClone({REF: 'copy'}, util);
+        const cloned = extension.stageResult({}, util);
+        emit('targetWasRemoved', copy);
+        targets.pop();
+        emit('AFTER_EXECUTE');
+        guide.dispose();
+        return {calls, name, drawable, retained, confirmed, leaked, before, selected, checked, missing, cloned, left: layer.style.left, width: layer.style.width,
+            cleaned: [...listeners.values()].every(set => !set.size) && !document.querySelector('[data-stage-guide]')};
+    });
+    assert.deepEqual(result, {name: '鍵', drawable: false, retained: true, confirmed: 'confirmed', leaked: false, before: true, selected: 'selected', checked: 'condition', missing: 'NOT_FOUND', cloned: 'shown',
+        left: '40px', width: '380px', cleaned: true, calls: ['image:1', 'image:1', 'guide:selected', 'image:1',
+            'guide:ready', 'guide:condition', 'image:1', 'guide:confirmed', 'image:1', 'guide:lost', 'release:guide']});
+});

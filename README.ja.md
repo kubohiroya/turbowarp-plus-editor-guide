@@ -245,7 +245,19 @@ SB3 教材では Workbench から `TW_PLUS_TUTORIAL_HELP` で受け取った単�
 
 ## 作品内のステージ案内（開発中）
 
-[共通仕様 #439](https://github.com/kubohiroya/turbowarp-plus-packages/issues/439) の `./stage` は、VM ごとに1つの表示と入力待ちを管理します。Plus Editor では初回の `installGuideExtension(vm, offer, guide)` に渡します。配布プレーヤーでは `createStageGuideExtension(guide, locale)` の返すクラスだけを既存 ID `kubohiroyaeditorguide` で登録します。両方を同じ VM に登録しないでください。製品への接続とブロックの正式公開は今後の作業です。
+[共通仕様 #439](https://github.com/kubohiroya/turbowarp-plus-packages/issues/439) の `./stage` は、VM ごとに1つの表示と入力待ちを管理します。Workbench の表示枠を使う場合は、作品を読み込む前に次のように接続します。
+
+```ts
+import {createStageGuideHost} from '@kubohiroya/turbowarp-plus-editor-guide/stage';
+import {installGuideExtension} from '@kubohiroya/turbowarp-plus-editor-guide/host';
+
+const guide = createStageGuideHost(vm, stage.layout);
+installGuideExtension(vm, offer, guide);
+```
+
+配布プレーヤーで既存のブロックを維持する場合は `createGuideExtensionClass` の第6引数に同じ案内役を渡します。ステージ案内だけを登録する場合は `createStageGuideExtension(guide, locale)` を使います。どちらも ID は `kubohiroyaeditorguide` です。重複登録しないでください。
+
+「次へ」はステージのタップか Enter、対象の選択は最前面のスプライトへのタップで進みます。入力欄の Enter は奪いません。条件関数と終了通知には、案内を実行した個体の Named Functions と Events を使います。終了通知の再設定は同じ個体の設定を置き換えます。配布先に応じて描画や入力を差し替える場合は、次のようにポートを直接渡せます。
 
 ```ts
 import {StageGuide, cloneReferences} from '@kubohiroya/turbowarp-plus-editor-guide/stage';
