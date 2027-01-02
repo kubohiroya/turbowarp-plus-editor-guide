@@ -8,6 +8,8 @@
 
 TurboWarp Plus EditorのUIを論理名で案内する独立MPL-2.0パッケージです。Scratch拡張からガイド役のスプライトとセリフをステージ外に表示し、ユーザーの操作を待って紙芝居のシーンを進められます。
 
+Chat UI を表示中は `section[data-tw-chat-ui]` の範囲を避けて、案内役を単独または2体一緒に移動します。吹き出しは必要に応じて上下を入れ替えます。入る場所がなければ収まらない表示を一時的に隠し、空きが戻ると再表示します。作品のスプライト座標は変えません。
+
 ```sh
 npm install @kubohiroya/turbowarp-plus-editor-guide
 ```

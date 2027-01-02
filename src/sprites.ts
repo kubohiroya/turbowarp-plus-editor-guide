@@ -170,6 +170,31 @@ export function spritePosition(rect: {left: number; top: number; right: number; 
         y: Math.max(0, Math.min(Math.max(0, viewport.height - height), y + dy))};
 }
 
+type Box = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
+
+function clearOfChat(box: Box, chat: readonly Box[]) {
+    return chat.every(rect => box.right <= rect.left || box.left >= rect.right ||
+        box.bottom <= rect.top || box.top >= rect.bottom);
+}
+
+/** Shift the whole row to the closest available edge, keeping paired speakers together. */
+function avoidChat(box: Box, chat: readonly Box[], view: Window) {
+    if (clearOfChat(box, chat)) return {x: 0, y: 0};
+    const gap = 12;
+    let best: {x: number; y: number} | undefined;
+    for (const rect of chat) {
+        const candidates = [{x: 0, y: rect.top - gap - box.bottom}, {x: 0, y: rect.bottom + gap - box.top},
+            {x: rect.left - gap - box.right, y: 0}, {x: rect.right + gap - box.left, y: 0}];
+        for (const {x, y} of candidates) {
+            const left = box.left + x, right = box.right + x, top = box.top + y, bottom = box.bottom + y;
+            if (left < 0 || top < 0 || right > view.innerWidth || bottom > view.innerHeight) continue;
+            if (best && Math.hypot(best.x, best.y) <= Math.hypot(x, y)) continue;
+            if (clearOfChat({left, top, right, bottom}, chat)) best = {x, y};
+        }
+    }
+    return best;
+}
+
 /** The VM still runs the actor; only its presentation destination changes during a lease. */
 export class GuideSprites {
     private bindings = new Map<number, Binding>();
@@ -305,6 +330,16 @@ export class GuideSprites {
         showActor(binding, false); hideSpeech(binding);
         this.reportSpeech(binding, false);
     }
+    private chatBounds() {
+        // Only inspect sections, not every block in the workspace on every frame.
+        const bounds: Box[] = [];
+        for (const element of this.document.getElementsByTagName('section')) {
+            if (!element.hasAttribute('data-tw-chat-ui')) continue;
+            const rect = element.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) bounds.push(rect);
+        }
+        return bounds;
+    }
     private update(binding: Binding) {
         const {target, canvas} = binding;
         if (!this.runtime.targets?.includes(target)) {this.release(binding.lease, 'sprite-removed'); return;}
@@ -379,9 +414,19 @@ export class GuideSprites {
             }
             const anchor = layout?.anchor ?? first.element.getBoundingClientRect();
             const row = spritePairPositions(anchor, [first, second], {width: view.innerWidth, height: view.innerHeight});
-            const motion = first.pair!.origin && flyPair(first, row, view);
+            const chat = this.chatBounds();
+            const shift = avoidChat(row.bounds, chat, view);
+            if (!shift) {
+                this.hideMember(first);
+                this.hideMember(second);
+                return;
+            }
+            row.bounds.left += shift.x; row.bounds.right += shift.x;
+            row.bounds.top += shift.y; row.bounds.bottom += shift.y;
+            const motion = !chat.length && first.pair!.origin && flyPair(first, row, view);
             for (const [i, member] of pair.entries()) {
                 const pos = row.positions[i]!;
+                pos.x += shift.x; pos.y += shift.y;
                 let transform = '';
                 if (motion) {
                     const dx = pos.x + member.width / 2 - (row.bounds.left + row.bounds.right) / 2;
@@ -392,7 +437,7 @@ export class GuideSprites {
                 if (member.shadow) member.shadow.style.transform = 'translate(3px,5px) ' + transform;
                 if (layout && !layout.fits) {
                     showActor(member, false); hideSpeech(member);
-                } else this.render(member, pos, row.bounds, layout?.below, !!motion);
+                } else this.render(member, pos, row.bounds, chat, layout?.below, !!motion);
                 this.reportSpeech(member, member.bubble.style.display === 'block');
             }
             return;
@@ -400,11 +445,19 @@ export class GuideSprites {
         const position = spritePosition(binding.element.getBoundingClientRect(), binding.width, binding.height, binding.side,
             {width: view.innerWidth, height: view.innerHeight},
             binding.offsetX + (target.x ?? 0) - binding.originX, binding.offsetY - (target.y ?? 0) + binding.originY);
+        const chat = this.chatBounds();
+        const shift = avoidChat({left: position.x, right: position.x + binding.width,
+            top: position.y, bottom: position.y + binding.height}, chat, view);
+        if (!shift) return this.hideMember(binding);
+        position.x += shift.x; position.y += shift.y;
+        if (chat.length) {
+            for (const layer of [binding.canvas, binding.bubble, binding.tail]) layer.style.transition = '';
+        }
         this.render(binding, position, {left: position.x, right: position.x + binding.width,
-            top: position.y, bottom: position.y + binding.height});
+            top: position.y, bottom: position.y + binding.height}, chat);
     }
     private render(binding: Binding, position: {x: number; y: number}, speechAnchor: {left: number; right: number; top: number; bottom: number},
-        below?: boolean, moving = false) {
+        chat: readonly Box[], below?: boolean, moving = false) {
         const {target, canvas} = binding;
         const view = this.document.defaultView!;
         // CSS serializes fractional positions with reduced precision. Use the same
@@ -426,8 +479,15 @@ export class GuideSprites {
             if (available < 54) {hideSpeech(binding); return;}
             bubble.style.maxHeight = Math.min(available, view.innerHeight * 0.4) + 'px';
             const box = bubble.getBoundingClientRect();
-            const speech = spritePosition(speechAnchor, box.width, box.height, below ? 'bottom' : 'top',
-            {width: view.innerWidth, height: view.innerHeight}, 0, 0, speechGap);
+            const place = (down: boolean) => spritePosition(speechAnchor, box.width, box.height, down ? 'bottom' : 'top',
+                {width: view.innerWidth, height: view.innerHeight}, 0, 0, speechGap);
+            let speech = place(!!below);
+            const clear = () => clearOfChat({left: speech.x, right: speech.x + box.width,
+                top: speech.y, bottom: speech.y + box.height}, chat);
+            if (!clear()) {
+                speech = place(!below);
+                if (!clear()) {hideSpeech(binding); return;}
+            }
             bubble.style.left = speech.x + 'px'; bubble.style.top = speech.y + 'px';
             placeTail(binding, {...speech, width: box.width, height: box.height},
                 {x: position.x + binding.width / 2, y: position.y + binding.height / 2});

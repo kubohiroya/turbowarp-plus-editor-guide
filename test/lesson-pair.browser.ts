@@ -55,6 +55,28 @@ test('paired canvases stay still through speaker and bubble changes, move togeth
         const rect = element.getBoundingClientRect(); return {x: rect.x, y: rect.y, width: rect.width, height: rect.height};
     }));
     const before = await positions();
+    const chat = page.locator('section[data-tw-chat-ui]');
+    await page.evaluate(() => {
+        const overlay = document.createElement('section');
+        overlay.dataset.twChatUi = '';
+        overlay.style.cssText = 'position:fixed;inset:50% 0 0';
+        document.body.appendChild(overlay);
+    });
+    const clear = () => page.waitForFunction(() => {
+        const chat = document.querySelector('section[data-tw-chat-ui]')!.getBoundingClientRect();
+        const drawn = [...document.querySelectorAll('[data-tw-guide-sprite],[data-tw-guide-speech]')]
+            .map(el => el.getBoundingClientRect()).filter(rect => rect.height);
+        return drawn.length === 3 && drawn.every(r => r.bottom <= chat.top || r.top >= chat.bottom);
+    });
+    await clear();
+    await aligned();
+    await chat.evaluate(el => { el.style.inset = '0 0 50%'; });
+    await clear();
+    await chat.evaluate(el => { el.style.inset = '0'; });
+    await actors.first().waitFor({state: 'hidden'});
+    await chat.evaluate(el => el.remove());
+    await actors.first().waitFor({state: 'visible'});
+    assert.deepEqual(await positions(), before);
     for (let turn = 0; turn < 6; turn++) {
         await page.evaluate(turn => (window as any).pair.update('workspace', turn % 2, 'Different speech. '.repeat(turn * 5 + 1)), turn);
         assert.deepEqual(await positions(), before);
