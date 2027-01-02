@@ -373,3 +373,24 @@ test('mixed deletion needs both selected, only the unlocked script removed, and 
     state.locked = true;
     assert.equal((await undo).status, 'completed');
 });
+
+test('the pane asks for an operation with a distinct ID even when the same exercise repeats', async t => {
+    const {pane, wait, send, guide} = exercise(t);
+    const report = (requestId: string) => pane.dispatchEvent(new pane.ownerDocument.defaultView!.CustomEvent(
+        'tw-plus-layout-action', {detail: {requestId, action: 'escape', ids: ['key']}}));
+    const first = wait('escape.key');
+    const oldId = pane.dataset.twLayoutRequest!;
+    assert.ok(oldId);
+    assert.equal(pane.dataset.twLayoutAction, 'escape');
+    send('escape', 'key'); // Previous provider, without an ID.
+    await first;
+    const second = wait('escape.key');
+    const next = pane.dataset.twLayoutRequest!;
+    assert.notEqual(next, oldId);
+    report(oldId);
+    assert.ok(guide.snapshot());
+    report(next);
+    await second;
+    assert.equal(pane.dataset.twLayoutRequest, undefined);
+    assert.equal(pane.dataset.twLayoutAction, undefined);
+});

@@ -97,10 +97,12 @@ function mixedLock(workspace: PointWorkspace, ids: string[], deleted: boolean) {
         (deleted ? !other : other?.isDeletable?.() === true);
 }
 
+// A re-created guide can bind to the same pane while a previous operation is still in flight.
+let generation = 0;
+
 /** Bind the wait to its original pane, including when a jump switches active tabs. */
 export function layoutTarget(current: () => PointWorkspace | undefined, editing: () => string | undefined): GuideTarget {
     let jumpPane: HTMLElement | undefined;
-    let generation = 0;
     let lastCut: {workspace: PointWorkspace; target?: string; chain: Chain} | undefined;
     let split: {workspace: PointWorkspace; target?: string; ids: string[]; before: (Point | null)[]} | undefined;
     let last: {mixed?: boolean; workspace: PointWorkspace; target?: string; ids: string[]; before: (Point | null)[]} | undefined;
@@ -212,9 +214,13 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
                         chain(workspace, args[0]) : undefined;
                 }
             };
+            const requestId = String(++generation);
             const receive = (e: Event) => {
                 if (e.target !== element) return;
                 const detail = (e as CustomEvent).detail;
+                // Old senders omit requestId. A newer sender must report the request that started the operation.
+                if (element.getAttribute('data-tw-layout-request') !== requestId ||
+                    (detail?.requestId !== undefined && detail.requestId !== requestId)) return;
                 if (action === 'jumpAcross' && detail?.action === action) {
                     if (target && editing() && editing() !== target && request.matches(detail)) complete();
                     else retry();
@@ -266,15 +272,21 @@ export function layoutTarget(current: () => PointWorkspace | undefined, editing:
             };
             if (moving) element.addEventListener('mousedown', capture, true);
             if (action === 'jumpAcross') jumpPane = element;
-            const source = mixed ? 'delete' : action;
+            const source = mixed ? 'delete' : request.action;
+            element.setAttribute('data-tw-layout-request', requestId);
+            element.setAttribute('data-tw-layout-action', source);
+            // Keep the original token format until older action providers have been retired.
             const token = source.startsWith('copy') || deleting || mixed || source === 'cut' ?
-                source + '-' + ++generation : source;
+                source + '-' + requestId : source;
             element.setAttribute('data-tw-layout-practice', token);
             element.addEventListener('tw-plus-layout-action', receive);
             return () => {
                 element.removeEventListener('tw-plus-layout-action', receive);
                 if (moving) element.removeEventListener('mousedown', capture, true);
+                if (element.getAttribute('data-tw-layout-request') !== requestId) return;
                 jumpPane = undefined;
+                element.removeAttribute('data-tw-layout-request');
+                element.removeAttribute('data-tw-layout-action');
                 element.removeAttribute('data-tw-layout-practice');
             };
         }
