@@ -225,3 +225,13 @@ if (shown.ok) await guide.wait(shown.value, 'select', signal);
 - `listen` returns a cleanup callback and reports only a new confirmed action or the topmost target selected when the guide owns input. `evaluate` invokes a condition available to the caller. The `events` port binds and emits end notifications, with admission counts in `lastDelivery`. To roll back, call `guide.dispose()` and restore the previous registration.
 
 To test stale references with the VM, set `E2E_GUI_ROOT` and `CLONES_DIR` to absolute paths of the pinned GUI and extracted Clones package and run `node --test test/stage-clones.integration.ts`.
+
+### Use a Bubble style defined by a project
+
+1. Define `key-hint` in Bubble with text style `default` and shape `WAVY`.
+2. On the guide sprite, run “use Bubble style [key-hint] for guides (blank for default)”. Each original sprite and clone has its own choice.
+3. Run “send event [end] when guide ends” and guide the Key sprite saying “Pick up the key”. Waiting for selection sends `selected` as the reason. Waiting for a true condition sends `condition`.
+
+Changes apply to the current guide and future guides. Clear the name or stop all to restore the default. The result reporter returns `UNAVAILABLE` for a missing provider and `NOT_FOUND` for an unknown style. Both leave the previous guide and selection intact. Bubble is optional. Include it when packaging a project that defines styles.
+
+The API accepts `guide.setStyle(speaker, 'key-hint')` or the `style` option to `show`. Bubble supplies the shape, downward tail and wrapping. Guide owns placement, waits and notifications. Speech uses plain text. Portraits, sound, custom text styles, progressive reveal and animation are not applied.

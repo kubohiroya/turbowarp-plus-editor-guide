@@ -276,3 +276,13 @@ if (shown.ok) await guide.wait(shown.value, 'select', signal);
 - `listen` は入力権を得た次の確定操作または最前面の対象選択だけを通知し、解除関数を返します。`evaluate` は呼出元が利用できる条件関数を評価します。終了通知は `events` の bind と tryEmit を使い、未配信数は `lastDelivery` に残ります。切り戻しでは `guide.dispose()` を呼び、従来の登録に戻します。
 
 実 VM の参照失効試験は、固定 GUI と展開した Clones パッケージの絶対パスを `E2E_GUI_ROOT` と `CLONES_DIR` に設定し、`node --test test/stage-clones.integration.ts` を実行します。
+
+### 作品で定義した吹き出しを使う
+
+1. Bubble でスタイル名を `key-hint`、文字スタイルを `default` として定義し、形を `WAVY` にします。
+2. 案内役のスプライトで「案内の吹き出しを Bubble スタイル [key-hint] にする（空欄で標準）」を実行します。スプライトの原本と各クローンはそれぞれ自分の設定を持ちます。
+3. 「案内が終わったらイベント [案内終了] を送る」を設定し、鍵のスプライトを「鍵を拾おう」と案内します。「対象を選ぶ」まで待つと通知の `reason` は `selected` です。条件関数が真になるまで待つ場合は `condition` です。
+
+表示中に設定を変えると、現在の案内とその後の案内に適用されます。空欄または全停止で従来の表示に戻ります。対応版の Bubble がない場合は `UNAVAILABLE`、未定義の名前は `NOT_FOUND` を「直前のステージ案内の結果」で返し、元の設定と案内を維持します。Bubble は任意の拡張です。配布時はスタイル定義を含む作品に Bubble も含めてください。
+
+API では `guide.setStyle(speaker, 'key-hint')`、または `show` の `style` に名前を渡します。形、下向きのしっぽ、折り返しは Bubble が描き、案内役の位置・待機・終了通知は Guide が管理します。本文はプレーンテキストです。顔画像、音声、独自の文字スタイル、逐次表示、アニメーションは適用しません。

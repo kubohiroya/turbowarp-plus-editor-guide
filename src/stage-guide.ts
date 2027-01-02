@@ -13,6 +13,8 @@ export interface StageView {
     draw(position: Placement): void;
     dispose(): void;
 }
+export type SpeechRenderer = (text: string, maxWidth: number, measure: (text: string, font: string) => number) =>
+    Size & {svg: string};
 export interface StagePorts {
     target(id: string): Target | undefined;
     clone?(ref: string): Target | undefined;
@@ -21,7 +23,9 @@ export interface StagePorts {
     visible(): Rect | undefined;
     occupied?(): readonly Rect[];
     busy?(): boolean;
-    createView(): StageView;
+    /** Null when the provider is absent, undefined when the name is unknown. */
+    speech?(name: string): SpeechRenderer | undefined | null;
+    createView(render?: SpeechRenderer): StageView;
     /** The host reports the topmost target, not an arbitrary target under the pointer. */
     listen?(until: Until, receive: (picked?: Target) => void): () => void;
     evaluate?(ref: string, state: State, signal: AbortSignal, speaker?: Target): Promise<unknown>;
@@ -49,6 +53,7 @@ const safe = (fn?: () => void) => {try {fn?.();} catch { /* Shutdown is best eff
 /** One instance per VM. The owner supplies stage rendering, a visible rectangle and trusted input. */
 export class StageGuide {
     private active?: Active;
+    private styles = new WeakMap<Target, string>();
     private serial = 0;
     private disposed = false;
     private bindings = new Map<Target | undefined, {release(): void; source: object; events: NonNullable<StagePorts['events']>}>();
@@ -62,7 +67,37 @@ export class StageGuide {
     spriteId(value: string) {return this.host.spriteId?.(value) ?? value;}
     originals() {return this.host.originals?.() ?? [];}
     owned(speakerId: string) {return this.active?.speaker.id === speakerId ? this.active.id : undefined;}
+    /** A selected style belongs to this sprite or clone and lasts until stop. */
+    setStyle(target: Target, name: string): Result<void> {
+        if (this.disposed || (name && !this.host.speech)) return fail('UNAVAILABLE');
+        const id = this.owned(target.id);
+        if (id) {
+            const result = this.update(id, {style: name});
+            if (!result.ok) return result;
+        } else if (name) {
+            const result = this.resolveStyle(name);
+            if (!result.ok) return result;
+        }
+        if (name) this.styles.set(target, name);
+        else this.styles.delete(target);
+        return ok(undefined);
+    }
+    private resolveStyle(name: string): Result<SpeechRenderer> {
+        if (!this.host.speech) return fail('UNAVAILABLE');
+        try {
+            const render = this.host.speech(name);
+            if (render === null) return fail('UNAVAILABLE');
+            return render ? ok(render) : fail('NOT_FOUND');
+        } catch {return fail('UNAVAILABLE');}
+    }
+    private view(spec: Spec): Result<StageView> {
+        // A custom host without a speech port can still render spec.style itself.
+        const style = spec.style && this.host.speech ? this.resolveStyle(spec.style) : undefined;
+        if (style && !style.ok) return style;
+        try {return ok(this.host.createView(style?.value));} catch {return fail('UNAVAILABLE');}
+    }
     private stop = () => {
+        this.styles = new WeakMap();
         if (this.active) this.finish(this.active, 'cancelled');
         for (const binding of this.bindings.values()) safe(binding.release);
         this.bindings.clear();
@@ -122,9 +157,16 @@ export class StageGuide {
     /** Commands which also wait must install their listener before the next script runs. */
     open(spec: Spec): Result<string> {
         if (this.disposed) return fail('UNAVAILABLE');
-        let view: StageView;
-        try {view = this.host.createView();} catch {return fail('UNAVAILABLE');}
         const saved = {...spec, anchor: {...spec.anchor}};
+        if (saved.style === undefined && this.host.speech) {
+            try {
+                const speaker = this.host.target(spec.speakerId);
+                if (speaker) saved.style = this.styles.get(speaker);
+            } catch {return fail('UNAVAILABLE');}
+        }
+        const prepared = this.view(saved);
+        if (!prepared.ok) return prepared;
+        const view = prepared.value;
         const result = this.present(undefined, saved, view);
         if (!result.ok) {safe(() => view.dispose()); return result;}
         const id = 'stage-guide-' + ++this.serial;
@@ -137,8 +179,9 @@ export class StageGuide {
         const a = this.active;
         if (!a || a.id !== id) return fail('NOT_FOUND');
         const spec = {...a.spec, ...patch, speakerId: a.spec.speakerId, anchor: {...(patch.anchor ?? a.spec.anchor)}};
-        let view: StageView;
-        try {view = this.host.createView();} catch {return fail('UNAVAILABLE');}
+        const prepared = this.view(spec);
+        if (!prepared.ok) return prepared;
+        const view = prepared.value;
         const result = this.present(a, spec, view, !!patch.anchor);
         if (!result.ok) {safe(() => view.dispose()); return result;}
         safe(() => a.view.dispose());
