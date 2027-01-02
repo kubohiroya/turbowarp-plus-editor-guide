@@ -24,6 +24,8 @@ export function stageInfo(ja: boolean) {
         command('stageFollow', ja ? '案内の対象に [FOLLOW]' : 'guide tracking [FOLLOW]',
             {FOLLOW: {type: 'string', menu: 'stageTracking', defaultValue: 'on'}}),
         command('stageText', ja ? '案内の文を [MESSAGE] にする' : 'set guide text to [MESSAGE]', {MESSAGE: message}),
+        command('stageStyle', ja ? '案内の吹き出しを Bubble スタイル [STYLE] にする（空欄で標準）' :
+            'use Bubble style [STYLE] for guides (blank for default)', {STYLE: {type: 'string', defaultValue: 'say'}}),
         command('stageWait', ja ? '[SUBJECT] を [MESSAGE] と案内し [UNTIL] まで待つ' :
             'guide [SUBJECT] saying [MESSAGE] until [UNTIL]', {SUBJECT: subject, MESSAGE: message,
             UNTIL: {type: 'string', menu: 'stageActions', defaultValue: 'select'}}),
@@ -84,6 +86,9 @@ export class StageCommands {
     stageGap(a: Args, u: Tool) {this.stagePatch(u, {gap: Number(a.GAP)});}
     stageFollow(a: Args, u: Tool) {this.stagePatch(u, {follow: a.FOLLOW === 'on'});}
     stageText(a: Args, u: Tool) {this.stagePatch(u, {text: String(a.MESSAGE ?? '')});}
+    stageStyle(a: Args, u: Tool) {
+        this.stageRemember(u.thread, this.stage?.setStyle(u.target, String(a.STYLE ?? '').trim()), 'updated');
+    }
     stageHide(_: Args, u: Tool) {this.stage?.hide(this.stage.owned(u.target.id) ?? '');}
     stageEndEvent(a: Args, u: Tool) {this.stageRemember(u.thread, this.stage?.bindEnd(String(a.EVENT), u.target), 'bound');}
     stageVisible(_: Args, u: Tool) {return !!this.stage?.owned(u.target.id);}

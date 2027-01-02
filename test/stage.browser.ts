@@ -156,3 +156,38 @@ test('the stage host uses the live viewport, current caller, clone identity and 
         left: '40px', width: '380px', cleaned: true, calls: ['image:1', 'image:1', 'guide:selected', 'image:1',
             'guide:ready', 'guide:condition', 'image:1', 'guide:confirmed', 'image:1', 'guide:lost', 'release:guide']});
 });
+
+test('Bubble images use a detached SVG and reuse the two width measurements while following', async t => {
+    const bundle = await build({entryPoints: ['src/stage.ts'], format: 'iife', globalName: 'api', bundle: true, write: false});
+    const browser = await chromium.launch({headless: true});
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.setContent('<main style="position:relative;width:480px;height:360px"></main>');
+    await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    const result = await page.evaluate(async () => {
+        const {createStageView} = (window as any).api;
+        const layer = document.querySelector('main')!;
+        const measured: number[] = [];
+        const view = createStageView({layer, image: () => ({pixels: new ImageData(16, 16), size: {width: 16, height: 16}}),
+            render: (_: string, maxWidth: number, measure: (s: string, font: string) => number) => {
+                if (measure('A', '14px sans-serif') <= 0) throw Error('No font metrics');
+                measured.push(maxWidth);
+                return {width: maxWidth, height: 50, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${maxWidth}" height="50"/>`};
+            }});
+        const text = '<script>do not parse</script>';
+        const area = {left: -240, right: 240, bottom: -180, top: 180};
+        const layout = {speech: {left: 0, right: 192, bottom: 50, top: 100}, sprite: {left: 80, right: 96, bottom: 30, top: 46}};
+        for (let i = 0; i < 4; i++) {
+            view.measure({text}, {}, area, false);
+            view.measure({text}, {}, area, true);
+            view.draw(layout);
+        }
+        const image = layer.querySelector('img')!;
+        await image.decode();
+        const stats = [measured, image.naturalWidth, image.alt === text, getComputedStyle(image).pointerEvents,
+            layer.querySelectorAll('img').length, layer.querySelectorAll('script').length];
+        view.dispose();
+        return [...stats, layer.childElementCount];
+    });
+    assert.deepEqual(result, [[300, 192], 192, true, 'none', 1, 0, 0]);
+});

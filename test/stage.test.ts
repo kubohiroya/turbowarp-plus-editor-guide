@@ -175,3 +175,70 @@ test('stopping the caller cancels its pending wait and script restart clears the
     }
     f.guide.dispose();
 });
+
+test('a failed style change preserves the guide, per-sprite styles survive waits but not stop', async () => {
+    const frames: string[] = [];
+    const f = fixture({
+        speech: name => name === 'hint' ? () => ({width: 100, height: 60, svg: 'hint'}) : undefined,
+        createView: render => ({
+            measure(spec) {
+                frames.push(render?.(spec.text, 130, () => 1).svg ?? 'default');
+                return {sprite: {width: 40, height: 40}, speech: {width: 100, height: 60}};
+            },
+            draw() {}, dispose() {}
+        })
+    });
+    const blocks = new (createStageGuideExtension(f.guide))();
+    const caller = {thread: {}, target: f.me};
+    blocks.stageStyle({STYLE: 'hint'}, caller);
+    assert.equal(blocks.stageResult({}, caller), 'updated');
+    const wait = blocks.stageWait({SUBJECT: 'key', MESSAGE: 'click'}, caller);
+    const id = f.guide.owned(f.me.id);
+    assert.equal(frames.at(-1), 'hint');
+    blocks.stageStyle({STYLE: 'missing'}, caller);
+    assert.equal(blocks.stageResult({}, caller), 'NOT_FOUND');
+    assert.equal(f.guide.owned(f.me.id), id);
+    blocks.stageStyle({STYLE: ''}, caller);
+    assert.equal(frames.at(-1), 'default');
+    f.pick(f.key);
+    await wait;
+    assert.equal(blocks.stageResult({}, caller), 'selected');
+    blocks.stageStyle({STYLE: 'hint'}, caller);
+    await blocks.stagePoint({X: 0, Y: 0}, {target: f.key, thread: {}});
+    assert.equal(frames.at(-1), 'default');
+    await blocks.stagePoint({X: 0, Y: 0}, caller);
+    assert.equal(frames.at(-1), 'hint');
+    f.runtime.emit('PROJECT_STOP_ALL');
+    await blocks.stagePoint({X: 0, Y: 0}, caller);
+    assert.equal(frames.at(-1), 'default');
+    f.guide.dispose();
+});
+
+test('a pending condition cannot close a replacement or deliver after stop', async () => {
+    const sent: string[] = [];
+    let complete!: (value: boolean) => void;
+    const f = fixture({
+        evaluate: () => new Promise(resolve => {complete = resolve;}),
+        events: {
+            bind: () => ({ok: true, value() {}}),
+            tryEmit(_, data) {sent.push(data.reason); return {accepted: 0, full: 1, unavailable: 1};}
+        }
+    });
+    assert.deepEqual(f.guide.setStyle(f.me, 'hint'), {ok: false, code: 'UNAVAILABLE'});
+    f.guide.bindEnd('done');
+    const first = f.guide.open(spec); assert.ok(first.ok);
+    const pending = f.guide.waitUntil(first.value, 'condition', abort());
+    f.tick();
+    const next = f.guide.open(spec); assert.ok(next.ok);
+    complete(true); await turn();
+    assert.deepEqual(await pending, {ok: true, value: 'replaced'});
+    assert.deepEqual(f.guide.lastDelivery, {accepted: 0, full: 1, unavailable: 1});
+    assert.ok(f.guide.current(next.value).ok);
+    const waiting = f.guide.waitUntil(next.value, 'condition', abort());
+    f.tick();
+    f.runtime.emit('PROJECT_STOP_ALL');
+    complete(true); await turn();
+    assert.deepEqual(await waiting, {ok: true, value: 'cancelled'});
+    assert.deepEqual(sent, ['replaced']);
+    f.guide.dispose();
+});

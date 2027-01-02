@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
-import {StageGuide, type StagePorts, type Target, type Result, type StageView} from './stage-guide.ts';
+import {StageGuide, type StagePorts, type Target, type Result, type StageView, type SpeechRenderer} from './stage-guide.ts';
 import {cloneReferences, createStageView} from './stage-view.ts';
 import type {SpriteRendererPort, SpriteTargetPort} from './sprites.js';
 import type {Rect} from './stage-layout.ts';
 
+const speechKey = Symbol.for('@kubohiroya/turbowarp-bubble/speech/v1');
 const cloneKey = Symbol.for('@kubohiroya/turbowarp-actors/actors/v1');
 const eventsKey = Symbol.for('@kubohiroya/turbowarp-events/events/v1');
 const callsKey = Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1');
@@ -23,6 +24,7 @@ type Runtime = StagePorts['runtime'] & {
     renderer: Renderer;
     stageWidth: number;
     stageHeight: number;
+    [speechKey]?: {get(name: string): SpeechRenderer | undefined};
     [cloneKey]?: Parameters<typeof cloneReferences<Sprite>>[0];
     [eventsKey]?: {forTarget(target: Target): Events};
     [callsKey]?: {callResult(name: string, args: unknown[], caller: string, options: {signal: AbortSignal}): Promise<Result<unknown>>};
@@ -30,12 +32,12 @@ type Runtime = StagePorts['runtime'] & {
 interface Layout {rect(area: 'visible'): Result<Rect>}
 
 /** A renderer scale overlay is already in native stage units. Clip it to the actual viewport. */
-function overlay(runtime: Runtime): StageView {
+function overlay(runtime: Runtime, render?: SpeechRenderer): StageView {
     const renderer = runtime.renderer;
     const layer = renderer.canvas.ownerDocument.createElement('div');
     layer.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none';
     let pixels: ImageData, last: string;
-    const view = createStageView({layer, image(target) {
+    const view = createStageView({layer, render, image(target) {
         const speaker = target as Sprite;
         const costume = speaker.getCostumes?.()[speaker.currentCostume ?? 0];
         const key = JSON.stringify([speaker.drawableID, speaker.currentCostume, costume?.asset?.assetId,
@@ -129,7 +131,8 @@ export function createStageGuideHost(vm: {runtime: Runtime}, layout?: Layout): S
             return rect.ok ? rect.value : undefined;
         },
         occupied: () => occupied(runtime),
-        createView: () => overlay(runtime),
+        speech: name => runtime[speechKey] ? runtime[speechKey].get(name) : null,
+        createView: render => overlay(runtime, render),
         listen(mode, receive) {
             const {renderer} = runtime;
             const {canvas} = renderer;

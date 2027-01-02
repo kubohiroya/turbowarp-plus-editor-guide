@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import type {StageView, Target} from './stage-guide.js';
+import type {StageView, Target, SpeechRenderer} from './stage-guide.js';
 import type {Rect, Size} from './stage-layout.js';
 
 interface Overlay {
@@ -7,11 +7,12 @@ interface Overlay {
     layer: HTMLElement;
     image(target: Target): {pixels: ImageData; size: Size};
     /** A host may connect an existing Bubble renderer. Only plain text comes from the project. */
+    render?: SpeechRenderer;
     bubble?(text: string, style?: string): HTMLElement;
 }
 
 /** The stage API sees Scratch units. Only the view converts them to local CSS coordinates. */
-export function createStageView({layer, image, bubble}: Overlay): StageView {
+export function createStageView({layer, image, bubble, render}: Overlay): StageView {
     const doc = layer.ownerDocument;
     const canvas = doc.createElement('canvas');
     const context = canvas.getContext('2d');
@@ -22,6 +23,8 @@ export function createStageView({layer, image, bubble}: Overlay): StageView {
     canvas.style.cssText = 'position:absolute;pointer-events:none';
     root.appendChild(canvas);
     let speech: HTMLElement | undefined;
+    // The layout may try both full and wrapped widths on every VM step.
+    const frames = new Map<boolean, {max: number; image: HTMLImageElement; size: Size}>();
     let area: Rect, sx = 1, sy = 1, previous: ImageData | undefined;
     let lastWidth = -1, speechSize: Size;
     function place(element: HTMLElement, box: Rect) {
@@ -45,6 +48,25 @@ export function createStageView({layer, image, bubble}: Overlay): StageView {
                 context.putImageData(pixels, 0, 0);
                 previous = pixels;
             }
+            const max = Math.min(300, layer.clientWidth * (wrap ? .4 : 1));
+            if (render) {
+                let frame = frames.get(wrap);
+                if (frame?.max !== max) {
+                    const {svg, width, height} = render(spec.text, max, (text, font) => {
+                        if (context.font !== font) context.font = font;
+                        return context.measureText(text).width;
+                    });
+                    const img = doc.createElement('img');
+                    img.alt = spec.text;
+                    img.draggable = false;
+                    img.style.cssText = 'position:absolute;pointer-events:none';
+                    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+                    frame = {max, image: img, size: {width, height}};
+                    frames.set(wrap, frame);
+                }
+                speech = frame.image;
+                return {sprite: size, speech: {width: frame.size.width / sx, height: frame.size.height / sy}};
+            }
             if (!speech) {
                 speech = bubble?.(spec.text, spec.style) ?? doc.createElement('div');
                 if (!bubble) {
@@ -54,7 +76,6 @@ export function createStageView({layer, image, bubble}: Overlay): StageView {
                 Object.assign(speech.style, {position: 'absolute', pointerEvents: 'none', boxSizing: 'border-box'});
                 root.appendChild(speech);
             }
-            const max = Math.min(300, layer.clientWidth * (wrap ? .4 : 1));
             if (max !== lastWidth) {
                 speech.style.width = 'max-content';
                 speech.style.height = 'auto';
@@ -66,6 +87,7 @@ export function createStageView({layer, image, bubble}: Overlay): StageView {
         },
         draw(position) {
             place(canvas, position.sprite);
+            if (render && speech!.parentNode !== root) root.replaceChildren(canvas, speech!);
             place(speech!, position.speech);
             root.style.visibility = 'visible';
         },
