@@ -8,6 +8,8 @@ English | [日本語](README.ja.md)
 
 An independent MPL-2.0 package that guides users through TurboWarp Plus Editor's UI by logical names. A Scratch extension can show a guide sprite and its lines outside the stage and advance the scenes of a kamishibai (picture-story) project after waiting for the user's action.
 
+When Chat UI is visible, the guide uses the bounds of each `section[data-tw-chat-ui]` to keep a single actor or both companions clear of the conversation. Speech can switch sides. If space runs out, the affected presentation layer hides until room is available again. The project keeps its sprite coordinates.
+
 ```sh
 npm install @kubohiroya/turbowarp-plus-editor-guide
 ```
